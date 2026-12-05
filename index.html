@@ -45,6 +45,20 @@
   #hangarHint { font-size:11px; color:#7a9ab5; margin:8px 0; line-height:1.6; }
   #launchBtn { margin-top:auto; font-size:17px; padding:11px; background:#123; color:#6dd5fa; border:2px solid #3a6a9a; border-radius:8px; cursor:pointer; letter-spacing:4px; }
   #launchBtn:hover { background:#1a3a5a; border-color:#6dd5fa; }
+  /* ===== 无人机装配 ===== */
+  #droneEditor { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(3,6,16,.92); z-index:9; }
+  #droneBox { display:flex; gap:16px; background:rgba(10,16,34,.97); border:1px solid #4a3a7a; border-radius:12px; padding:16px 18px; color:#cfe8ff; }
+  #droneBox h3 { color:#ba8ae0; font-size:16px; margin-bottom:8px; letter-spacing:2px; }
+  #droneCv { background:#0a0f1e; border:1px solid #4a3a7a; border-radius:8px; cursor:pointer; }
+  #droneSide { width:190px; display:flex; flex-direction:column; font-size:12px; }
+  #droneRes { font-size:13px; line-height:1.7; }
+  #dronePalette { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
+  #droneStats { color:#9ab8d5; line-height:1.7; margin-bottom:8px; }
+  #droneDone { margin-top:auto; padding:9px; background:#23133a; color:#ba8ae0; border:2px solid #5a4a8a; border-radius:8px; cursor:pointer; font-size:15px; letter-spacing:3px; }
+  #droneDone:hover { background:#33234a; border-color:#ba8ae0; }
+  .droneRow { display:flex; justify-content:space-between; align-items:center; font-size:12px; margin:4px 0; gap:6px; }
+  .droneRow button { background:#231a3a; color:#ba8ae0; border:1px solid #5a4a8a; border-radius:4px; padding:3px 8px; cursor:pointer; font-size:11px; }
+  .droneRow button:hover { background:#33234a; }
 </style>
 </head>
 <body>
@@ -72,9 +86,27 @@
       <div id="hangarRes"></div>
       <div id="palette"></div>
       <div id="hangarStats"></div>
+      <div id="droneSection"></div>
       <button id="repairBtn">修理全部</button>
       <div id="hangarHint">左键放置所选模块（必须与现有模块相邻）<br>右键或选「拆除」移除模块（返还50%材料）<br>WASD 平移视角 · 滚轮缩放 · 网格无上限<br>驾驶舱不可拆除，被打爆即失败</div>
       <button id="launchBtn">出 击</button>
+    </div>
+  </div>
+</div>
+
+<!-- 无人机装配 -->
+<div id="droneEditor" class="hidden">
+  <div id="droneBox">
+    <div>
+      <h3>◆ 无 人 机 装 配 ◆</h3>
+      <canvas id="droneCv" width="308" height="308"></canvas>
+    </div>
+    <div id="droneSide">
+      <div id="droneRes"></div>
+      <div id="dronePalette"></div>
+      <div id="droneStats"></div>
+      <div class="hint" style="font-size:11px;color:#7a9ab5;line-height:1.6">无人机环绕母舰飞行，自动攻击最近的敌舰，<br>不会与母舰碰撞。机库被毁则无人机坠毁。</div>
+      <button id="droneDone">完 成</button>
     </div>
   </div>
 </div>
@@ -158,6 +190,7 @@ const MODS = {
   repair:   { name:"维修舱", hp:30, cost:{ore:20, crystal:15, scrap:10}, color:"#5aba9a", desc:"持续修复受损模块" },
   reactor:  { name:"反应堆", hp:25, cost:{ore:15, crystal:20, scrap:8},  color:"#e0c04a", desc:"全武器射速 +12%" },
   cargo:    { name:"货舱",   hp:35, cost:{ore:15, scrap:5},              color:"#a0855a", desc:"拾取资源量 +20%" },
+  dronebay: { name:"无人机机库", hp:30, cost:{ore:30, crystal:15, scrap:20}, color:"#8a6aba", desc:"搭载一架可自组装的无人机" },
 };
 const CELL = 16;    // 世界中模块边长(px)
 
@@ -461,6 +494,12 @@ function drawModIcon(c, x, y, s, t, hpFrac){
     c.fillRect(-u*.55,-u*.55,u*1.1,u*1.1);
     c.strokeStyle = "#4a3a28";
     c.strokeRect(-u*.3,-u*.3,u*.6,u*.6);
+  } else if(t==="dronebay"){
+    c.fillRect(-u*.55,-u*.55,u*1.1,u*1.1);
+    c.fillStyle = "#2a2432";
+    c.beginPath();
+    c.moveTo(u*.3,0); c.lineTo(-u*.22,u*.32); c.lineTo(-u*.22,-u*.32);
+    c.closePath(); c.fill();
   }
   if(hpFrac < 1){
     c.globalAlpha = (1-hpFrac)*.6;
@@ -482,7 +521,7 @@ let hCamX = 0, hCamY = 0, hZoom = 1; // 船坞视角：中心格子坐标 + 缩�
 
 const paletteEl = document.getElementById("palette");
 const palBtns = {};
-for(const t of ["gun","spread","missile","laser","armor","engine","shield","collector","repair","reactor","cargo"]){
+for(const t of ["gun","spread","missile","laser","armor","engine","shield","collector","repair","reactor","cargo","dronebay"]){
   const b = document.createElement("button");
   b.className = "palBtn";
   b.dataset.t = t;
@@ -538,6 +577,10 @@ function placeModule(gx,gy,t){
   if(!canAfford(c)){ addHangarText("材料不足"); beep(160,.12,"square",.05); return; }
   pay(c,1);
   ship.set(key(gx,gy), mkModule(gx,gy,t));
+  if(t==="dronebay"){
+    const k = key(gx,gy);
+    if(!droneConfigs.has(k)) droneConfigs.set(k, defaultDroneCfg());
+  }
   beep(660,.1,"triangle",.06);
   recalc(); updateHangarUI();
 }
@@ -623,6 +666,7 @@ function updateHangarUI(){
     repairBtn.disabled = true;
     repairBtn.textContent = "修理全部（无损）";
   }
+  updateDroneSection();
 }
 
 function drawHangar(){
@@ -689,15 +733,274 @@ function toggleHangar(){
   } else if(gameState==="hangar" && started){
     gameState = "play";
     hangarEl.classList.add("hidden");
+    syncDrones();
   }
 }
 document.getElementById("launchBtn").addEventListener("click", ()=>{
   if(gameState==="hangar"){
     gameState = "play";
     hangarEl.classList.add("hidden");
+    syncDrones();
     beep(700,.15,"triangle",.07);
   }
 });
+
+// ================= 无人机系统 =================
+const DPARTS = {
+  core:   { name:"核心",   cost:{},               icon:"cockpit", desc:"无人机核心" },
+  gun:    { name:"机炮",   cost:{ore:8, scrap:5}, icon:"gun",     desc:"自动攻击敌舰" },
+  thrust: { name:"推进器", cost:{ore:6, scrap:3}, icon:"engine",  desc:"飞行速度 +25%" },
+};
+const droneConfigs = new Map(); // 机库key("gx,gy") -> Map("dx,dy" -> 部件类型)
+const drones = [];
+function defaultDroneCfg(){
+  const m = new Map();
+  m.set("0,0","core");
+  m.set("1,0","gun");
+  return m;
+}
+function droneStatsOf(cfg){
+  let g=0, t=0;
+  for(const v of cfg.values()){ if(v==="gun") g++; else if(v==="thrust") t++; }
+  return { guns:g, thr:t };
+}
+function syncDrones(){
+  // 机库没了 → 无人机移除
+  for(let i=drones.length-1;i>=0;i--){
+    const b = ship.get(drones[i].bayKey);
+    if(!b || b.t!=="dronebay") drones.splice(i,1);
+  }
+  // 每个机库补一架无人机
+  for(const m of ship.values()){
+    if(m.t!=="dronebay") continue;
+    const k = key(m.gx,m.gy);
+    if(drones.some(d=>d.bayKey===k)) continue;
+    if(!droneConfigs.has(k)) droneConfigs.set(k, defaultDroneCfg());
+    const w = modWorld(m);
+    drones.push({ bayKey:k, parts:droneConfigs.get(k), x:w.x, y:w.y, vx:0, vy:0, angle:0,
+                  orbitA:Math.random()*TAU, cds:new Map() });
+  }
+}
+function updateDrones(dt){
+  for(let i=drones.length-1;i>=0;i--){
+    const d = drones[i];
+    const bay = ship.get(d.bayKey);
+    if(!bay){ // 机库被毁 → 无人机坠毁
+      boom(d.x, d.y, "#8a6aba", 16, 220);
+      addText(d.x, d.y-14, "无人机坠毁!", "#ba8ae0");
+      drones.splice(i,1);
+      continue;
+    }
+    const st = droneStatsOf(d.parts);
+    const spd = 300*(1+0.25*st.thr);
+    d.orbitA += dt*0.7;
+    const tx = p.x + Math.cos(d.orbitA)*90, ty = p.y + Math.sin(d.orbitA)*90;
+    const dx = tx-d.x, dy = ty-d.y, dd = Math.hypot(dx,dy)||1;
+    d.vx += (dx/dd*spd - d.vx)*Math.min(1,dt*3);
+    d.vy += (dy/dd*spd - d.vy)*Math.min(1,dt*3);
+    d.x += d.vx*dt; d.y += d.vy*dt;
+    // 索敌
+    let tgt = null, bd = Infinity;
+    for(const e of enemies){
+      if(e.dead) continue;
+      const q = (e.x-d.x)**2+(e.y-d.y)**2;
+      if(q<bd){ bd=q; tgt=e; }
+    }
+    if(tgt) d.angle = Math.atan2(tgt.y-d.y, tgt.x-d.x);
+    else if(Math.hypot(d.vx,d.vy)>10) d.angle = Math.atan2(d.vy,d.vx);
+    // 机炮开火
+    if(tgt && bd < 550*550){
+      for(const [k2,t2] of d.parts){
+        if(t2!=="gun") continue;
+        let cd = (d.cds.get(k2)||0) - dt;
+        if(cd<=0){
+          cd = 0.7;
+          bullets.push({ x:d.x+Math.cos(d.angle)*8, y:d.y+Math.sin(d.angle)*8,
+                         vx:Math.cos(d.angle)*600, vy:Math.sin(d.angle)*600, r:2, dmg:7, life:1.2 });
+          beep(1000,.04,"square",.015);
+        }
+        d.cds.set(k2, cd);
+      }
+    }
+  }
+}
+function drawDrones(){
+  for(const d of drones){
+    ctx.save();
+    ctx.translate(d.x, d.y); ctx.rotate(d.angle);
+    for(const [k2,t2] of d.parts){
+      const [gx2,gy2] = k2.split(",").map(Number);
+      drawModIcon(ctx, gx2*8, gy2*8, 8, DPARTS[t2].icon, 1);
+    }
+    // 尾焰
+    ctx.fillStyle = "rgba(186,138,224,"+rand(.3,.7)+")";
+    ctx.beginPath();
+    ctx.moveTo(-6, -2); ctx.lineTo(-6-rand(4,9), 0); ctx.lineTo(-6, 2);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ---- 无人机装配编辑器 ----
+const droneEditorEl = document.getElementById("droneEditor");
+const dcv = document.getElementById("droneCv");
+const dctx = dcv.getContext("2d");
+const DCELL = 56; // 5×5 网格
+let editingBay = null, dSelected = "gun", dHover = null;
+const dPalBtns = {};
+{
+  const dp = document.getElementById("dronePalette");
+  for(const t of ["gun","thrust"]){
+    const b = document.createElement("button");
+    b.className = "palBtn";
+    b.addEventListener("click", ()=>{ dSelected = t; updateDroneUI(); });
+    dp.appendChild(b);
+    dPalBtns[t] = b;
+  }
+  const b = document.createElement("button");
+  b.className = "palBtn";
+  b.innerHTML = "<b>✕ 拆除</b><br><span class='cost'>返还 50% 材料</span>";
+  b.addEventListener("click", ()=>{ dSelected = "erase"; updateDroneUI(); });
+  dp.appendChild(b);
+  dPalBtns.erase = b;
+}
+function openDroneEditor(k){
+  editingBay = k;
+  if(!droneConfigs.has(k)) droneConfigs.set(k, defaultDroneCfg());
+  droneEditorEl.classList.remove("hidden");
+  updateDroneUI();
+}
+document.getElementById("droneDone").addEventListener("click", ()=>{
+  droneEditorEl.classList.add("hidden");
+  editingBay = null;
+  updateHangarUI();
+});
+function dCellAt(cx, cy){
+  const r = dcv.getBoundingClientRect();
+  const gx = Math.round((cx - r.left - dcv.width/2)/DCELL);
+  const gy = Math.round((cy - r.top - dcv.height/2)/DCELL);
+  return (Math.abs(gx)<=2 && Math.abs(gy)<=2)? [gx,gy] : null;
+}
+dcv.addEventListener("mousemove", e=>{ dHover = dCellAt(e.clientX, e.clientY); });
+dcv.addEventListener("mouseleave", ()=>{ dHover = null; });
+dcv.addEventListener("contextmenu", e=>e.preventDefault());
+function dHasNeighbor(cfg, gx, gy){
+  return cfg.has((gx+1)+","+gy)||cfg.has((gx-1)+","+gy)||cfg.has(gx+","+(gy+1))||cfg.has(gx+","+(gy-1));
+}
+function dConnectedWithout(cfg, delKey){
+  const seen = new Set(["0,0"]);
+  const q = [[0,0]];
+  while(q.length){
+    const [x,y] = q.pop();
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const k = (x+dx)+","+(y+dy);
+      if(k===delKey || seen.has(k) || !cfg.has(k)) continue;
+      seen.add(k); q.push([x+dx,y+dy]);
+    }
+  }
+  for(const k of cfg.keys()) if(k!==delKey && !seen.has(k)) return false;
+  return true;
+}
+dcv.addEventListener("mousedown", e=>{
+  const cell = dCellAt(e.clientX, e.clientY);
+  if(!cell || !editingBay) return;
+  const cfg = droneConfigs.get(editingBay);
+  const k2 = cell[0]+","+cell[1];
+  if(e.button===2 || dSelected==="erase"){
+    const cur = cfg.get(k2);
+    if(!cur || cur==="core") return;
+    if(!dConnectedWithout(cfg, k2)) return;
+    pay(DPARTS[cur].cost, -0.5);
+    cfg.delete(k2);
+    beep(440,.1,"triangle",.05);
+  } else {
+    if(cfg.has(k2)) return;
+    if(!dHasNeighbor(cfg, cell[0], cell[1])) return;
+    const cost = DPARTS[dSelected].cost;
+    if(!canAfford(cost)){ beep(160,.12,"square",.05); return; }
+    pay(cost, 1);
+    cfg.set(k2, dSelected);
+    beep(660,.1,"triangle",.06);
+  }
+  updateDroneUI();
+});
+function updateDroneUI(){
+  document.getElementById("droneRes").innerHTML =
+    `<span style="color:#b8c4d0">⬢ ${res.ore}</span> <span style="color:#6dd5fa">◆ ${res.crystal}</span> <span style="color:#f39c12">⚙ ${res.scrap}</span>`;
+  for(const t in dPalBtns){
+    const b = dPalBtns[t];
+    b.classList.toggle("sel", dSelected===t);
+    if(t==="erase") continue;
+    const def = DPARTS[t];
+    b.innerHTML = `<b>${def.name}</b> · ${def.desc}<br><span class="cost">${costStr(def.cost)}</span>`;
+    b.disabled = !canAfford(def.cost);
+  }
+  const cfg = droneConfigs.get(editingBay);
+  if(cfg){
+    const st = droneStatsOf(cfg);
+    document.getElementById("droneStats").innerHTML =
+      `机炮×${st.guns} · 推进器×${st.thr}<br>飞行速度 ${Math.round(300*(1+0.25*st.thr))}`;
+  }
+}
+function drawDroneEditor(){
+  if(!editingBay) return;
+  const cw = dcv.width, ch = dcv.height;
+  dctx.fillStyle = "#0a0f1e";
+  dctx.fillRect(0,0,cw,ch);
+  dctx.strokeStyle = "rgba(90,74,138,.4)";
+  dctx.lineWidth = 1;
+  for(let i=-2;i<=3;i++){
+    const v = cw/2 + (i-0.5)*DCELL;
+    dctx.beginPath(); dctx.moveTo(v, cw/2-2.5*DCELL); dctx.lineTo(v, cw/2+2.5*DCELL); dctx.stroke();
+    dctx.beginPath(); dctx.moveTo(cw/2-2.5*DCELL, v); dctx.lineTo(cw/2+2.5*DCELL, v); dctx.stroke();
+  }
+  const cfg = droneConfigs.get(editingBay);
+  for(const [k2,t2] of cfg){
+    const [gx,gy] = k2.split(",").map(Number);
+    drawModIcon(dctx, cw/2+gx*DCELL, ch/2+gy*DCELL, DCELL-6, DPARTS[t2].icon, 1);
+  }
+  if(dHover){
+    const [gx,gy] = dHover;
+    const x = cw/2+gx*DCELL, y = ch/2+gy*DCELL;
+    const k2 = gx+","+gy;
+    const occupied = cfg.has(k2);
+    let ok;
+    if(dSelected==="erase") ok = occupied && cfg.get(k2)!=="core";
+    else ok = !occupied && dHasNeighbor(cfg,gx,gy) && canAfford(DPARTS[dSelected].cost);
+    dctx.strokeStyle = ok? "rgba(110,220,140,.9)" : "rgba(230,80,80,.9)";
+    dctx.lineWidth = 2;
+    dctx.strokeRect(x-DCELL/2+3, y-DCELL/2+3, DCELL-6, DCELL-6);
+    if(!occupied && dSelected!=="erase"){
+      dctx.globalAlpha = .4;
+      drawModIcon(dctx, x, y, DCELL-6, DPARTS[dSelected].icon, 1);
+      dctx.globalAlpha = 1;
+    }
+  }
+}
+// 船坞里列出所有机库
+function updateDroneSection(){
+  const ds = document.getElementById("droneSection");
+  ds.innerHTML = "";
+  const bays = [...ship.values()].filter(m=>m.t==="dronebay");
+  if(!bays.length) return;
+  const h = document.createElement("div");
+  h.style.cssText = "color:#ba8ae0;font-size:12px;margin-top:6px;border-top:1px solid #2a4a7a;padding-top:6px";
+  h.textContent = "◆ 无人机机库 ◆";
+  ds.appendChild(h);
+  for(const b of bays){
+    const k = key(b.gx,b.gy);
+    if(!droneConfigs.has(k)) droneConfigs.set(k, defaultDroneCfg());
+    const st = droneStatsOf(droneConfigs.get(k));
+    const row = document.createElement("div");
+    row.className = "droneRow";
+    row.innerHTML = `<span>机库(${b.gx},${b.gy}) 炮×${st.guns} 推进×${st.thr}</span>`;
+    const btn = document.createElement("button");
+    btn.textContent = "配置无人机";
+    btn.addEventListener("click", ()=>openDroneEditor(k));
+    row.appendChild(btn);
+    ds.appendChild(row);
+  }
+}
 
 // ================= 主循环 =================
 let last = performance.now();
@@ -714,13 +1017,14 @@ function loop(now){
     if(keys["d"]||keys["arrowright"]) hCamX += pan;
     drawHangar();
   }
+  if(editingBay) drawDroneEditor();
   requestAnimationFrame(loop);
 }
 
 function update(dt){
   gTime += dt;
   // ---- 转向与推进（W 前进 S 后退 A/D 转向） ----
-  const turn = 3.4 * (1 + 0.06*p.engines);
+  const turn = 2.2 * (1 + 0.08*p.engines);
   if(keys["a"]||keys["arrowleft"]) p.angle -= turn*dt;
   if(keys["d"]||keys["arrowright"]) p.angle += turn*dt;
   let th = 0;
@@ -962,6 +1266,9 @@ function update(dt){
     }
   }
 
+  // ---- 无人机 ----
+  updateDrones(dt);
+
   // ---- 拾取物 ----
   for(const k of pickups){
     k.life -= dt;
@@ -1137,6 +1444,9 @@ function draw(){
       }
     }
     ctx.restore();
+
+    // 无人机
+    drawDrones();
 
     if(p.shield > 0){
       ctx.globalAlpha = .18 + .12*Math.sin(performance.now()/150);
