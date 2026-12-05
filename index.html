@@ -59,7 +59,7 @@
 </div>
 
 <div id="msg" class="panel"></div>
-<div id="tip" class="panel">WASD 移动 · 鼠标瞄准 · 左键射击 · B 回船坞拼装飞船 · 模块会被打爆，注意保护驾驶舱！</div>
+<div id="tip" class="panel">W 前进 · S 后退 · A/D 转向 · 鼠标瞄准 · 左键射击 · B 回船坞拼装飞船</div>
 
 <!-- 船坞 -->
 <div id="hangar" class="hidden">
@@ -86,7 +86,7 @@
   击碎小行星收集 <b style="color:#b8c4d0">矿石</b> 与 <b style="color:#6dd5fa">晶体</b>，击落敌舰回收 <b style="color:#f39c12">零件</b>，<br>
   随时按 <span class="keys">B</span> 回船坞扩建改装。战斗中模块会被单独击毁——<br>
   用装甲包住你的 <b style="color:#e74c3c">驾驶舱</b>，它没了你就完了。每 5 波遭遇一艘 <b style="color:#e74c3c">旗舰</b>。</p>
-  <p style="margin-top:14px"><span class="keys">W A S D</span> 移动 &nbsp;·&nbsp; <span class="keys">鼠标</span> 瞄准 &nbsp;·&nbsp; <span class="keys">左键</span> 射击 &nbsp;·&nbsp; <span class="keys">B</span> 船坞</p>
+  <p style="margin-top:14px"><span class="keys">W/S</span> 前进/后退 &nbsp;·&nbsp; <span class="keys">A/D</span> 转向 &nbsp;·&nbsp; <span class="keys">鼠标</span> 瞄准 &nbsp;·&nbsp; <span class="keys">左键</span> 射击 &nbsp;·&nbsp; <span class="keys">B</span> 船坞</p>
   <div id="overStats"></div>
   <button id="startBtn" type="button">进 入 船 坞</button>
 </div>
@@ -228,8 +228,9 @@ function nearestMod(x, y){
   }
   return { m:best, d:Math.sqrt(bd) };
 }
-function hitModule(m, dmg){
+function hitModule(m, dmg, src){
   if(p.dead || !m) return;
+  dmgLog.push({t:Math.round(gTime*10)/10, src:src||"?", dmg:Math.round(dmg*10)/10, mod:m.t});
   p.shieldDelay = 4;
   if(p.shield > 0){
     const a = Math.min(p.shield, dmg);
@@ -266,6 +267,8 @@ const bullets = [], missiles = [], ebullets = [], asteroids = [], enemies = [], 
 let wave = 0, waveState = "rest", restTimer = 3, toSpawn = 0, spawnTimer = 0, kills = 0;
 let shake = 0, gameState = "menu", started = false;
 let contactCd = 0; // 接触伤害全局冷却，防止每帧掉血
+let gTime = 0;
+const dmgLog = [];
 
 function addText(x,y,str,color){ texts.push({x,y,str,life:1.2,color:color||"#fff"}); }
 function boom(x,y,color,n,spd){
@@ -715,23 +718,26 @@ function loop(now){
 }
 
 function update(dt){
-  // ---- 移动 ----
-  let ax = 0, ay = 0;
-  if(keys["w"]||keys["arrowup"]) ay -= 1;
-  if(keys["s"]||keys["arrowdown"]) ay += 1;
-  if(keys["a"]||keys["arrowleft"]) ax -= 1;
-  if(keys["d"]||keys["arrowright"]) ax += 1;
-  p.thrusting = !!(ax||ay);
-  if(ax||ay){
-    const l = Math.hypot(ax,ay);
-    p.vx += ax/l*p.thrust*dt*4;
-    p.vy += ay/l*p.thrust*dt*4;
+  gTime += dt;
+  // ---- 转向与推进（W 前进 S 后退 A/D 转向） ----
+  const turn = 3.4 * (1 + 0.06*p.engines);
+  if(keys["a"]||keys["arrowleft"]) p.angle -= turn*dt;
+  if(keys["d"]||keys["arrowright"]) p.angle += turn*dt;
+  let th = 0;
+  if(keys["w"]||keys["arrowup"]) th += 1;
+  if(keys["s"]||keys["arrowdown"]) th -= 1;
+  p.thrusting = th !== 0;
+  if(th){
+    const power = th>0? 1 : 0.5; // 倒退半速
+    p.vx += Math.cos(p.angle)*th*power*p.thrust*dt*4;
+    p.vy += Math.sin(p.angle)*th*power*p.thrust*dt*4;
   }
   p.vx *= (1-2.2*dt); p.vy *= (1-2.2*dt);
   const spd = Math.hypot(p.vx,p.vy), maxSpd = p.thrust*1.15;
   if(spd > maxSpd){ p.vx *= maxSpd/spd; p.vy *= maxSpd/spd; }
   p.x += p.vx*dt; p.y += p.vy*dt;
-  p.angle = Math.atan2(my-(p.y-cam.y), mx-(p.x-cam.x));
+  // 武器瞄准角：炮塔朝鼠标指针射击
+  p.aim = Math.atan2(my-(p.y-cam.y), mx-(p.x-cam.x));
 
   // ---- 护盾回复 ----
   if(p.shieldDelay>0) p.shieldDelay -= dt;
@@ -754,32 +760,32 @@ function update(dt){
     }
   }
 
-  // ---- 武器射击（每个武器模块独立开火） ----
+  // ---- 武器射击（炮塔朝鼠标方向，导弹发射后自行追踪） ----
   const cdMul = Math.pow(0.88, p.reactors);
+  const aim = p.aim !== undefined? p.aim : p.angle;
   for(const m of ship.values()){
     if(m.cd>0) m.cd -= dt;
     if(!firing || m.cd>0) continue;
     const w = modWorld(m);
     const nose = CELL*0.9;
-    const bx = w.x+Math.cos(p.angle)*nose, by = w.y+Math.sin(p.angle)*nose;
     if(m.t==="gun"){
       m.cd = 0.5*cdMul;
-      bullets.push({ x:bx, y:by, vx:Math.cos(p.angle)*640+p.vx*.3, vy:Math.sin(p.angle)*640+p.vy*.3, r:3, dmg:14, life:1.4 });
+      bullets.push({ x:w.x+Math.cos(aim)*nose, y:w.y+Math.sin(aim)*nose, vx:Math.cos(aim)*640+p.vx*.3, vy:Math.sin(aim)*640+p.vy*.3, r:3, dmg:14, life:1.4 });
       beep(880,.05,"square",.02);
     } else if(m.t==="spread"){
       m.cd = 0.85*cdMul;
       for(const off of [-0.22,0,0.22]){
-        const a2 = p.angle+off;
-        bullets.push({ x:bx, y:by, vx:Math.cos(a2)*560+p.vx*.3, vy:Math.sin(a2)*560+p.vy*.3, r:3, dmg:10, life:1.2 });
+        const a2 = aim+off;
+        bullets.push({ x:w.x+Math.cos(a2)*nose, y:w.y+Math.sin(a2)*nose, vx:Math.cos(a2)*560+p.vx*.3, vy:Math.sin(a2)*560+p.vy*.3, r:3, dmg:10, life:1.2 });
       }
       beep(700,.06,"square",.025);
     } else if(m.t==="laser"){
       m.cd = 0.32*cdMul;
-      bullets.push({ x:bx, y:by, vx:Math.cos(p.angle)*950, vy:Math.sin(p.angle)*950, r:2.5, dmg:8, life:.8, pierce:true, hit:new Set(), laser:true });
+      bullets.push({ x:w.x+Math.cos(aim)*nose, y:w.y+Math.sin(aim)*nose, vx:Math.cos(aim)*950, vy:Math.sin(aim)*950, r:2.5, dmg:8, life:.8, pierce:true, hit:new Set(), laser:true });
       beep(1400,.04,"sawtooth",.02);
     } else if(m.t==="missile"){
       m.cd = 1.6*cdMul;
-      missiles.push({ x:bx, y:by, vx:Math.cos(p.angle)*180+p.vx, vy:Math.sin(p.angle)*180+p.vy, dmg:45, life:3.5, a:p.angle });
+      missiles.push({ x:w.x+Math.cos(p.angle)*nose, y:w.y+Math.sin(p.angle)*nose, vx:Math.cos(p.angle)*180+p.vx, vy:Math.sin(p.angle)*180+p.vy, dmg:45, life:3.5, a:p.angle });
       beep(300,.12,"triangle",.04);
     }
   }
@@ -919,7 +925,7 @@ function update(dt){
     if(ram.m && ram.d < e.r + CELL*.7){
       if(contactCd<=0){
         contactCd = 0.4;
-        hitModule(ram.m, e.boss?25:12);
+        hitModule(ram.m, e.boss?25:12, "敌舰撞击");
         if(!e.boss){
           e.hp -= 15;
           if(e.hp<=0){ e.dead = true; killEnemy(e); }
@@ -936,7 +942,7 @@ function update(dt){
     const hit = nearestMod(b.x, b.y);
     if(hit.m && hit.d < b.r + CELL*.62){
       b.dead = true;
-      hitModule(hit.m, b.dmg);
+      hitModule(hit.m, b.dmg, "敌弹");
     }
   }
 
@@ -949,7 +955,7 @@ function update(dt){
       const d = Math.hypot(dx,dy)||1;
       if(contactCd<=0){
         contactCd = 0.4;
-        hitModule(hit.m, 6 + a.r*.15);
+        hitModule(hit.m, 6 + a.r*.15, "陨石撞击");
       }
       p.vx += dx/d*260; p.vy += dy/d*260;
       a.vx -= dx/d*60; a.vy -= dy/d*60;
@@ -1208,7 +1214,9 @@ function gameOver(){
   ov.classList.remove("hidden");
   ov.querySelector("h1").textContent = "驾 驶 舱 毁 灭";
   document.getElementById("overStats").innerHTML =
-    `你坚持到了第 <b>${wave}</b> 波 · 击坠敌舰 <b>${kills}</b> 艘`;
+    `你坚持到了第 <b>${wave}</b> 波 · 击坠敌舰 <b>${kills}</b> 艘<br>` +
+    `<span style="font-size:12px;color:#9ab8d5">伤害记录: ` +
+    (dmgLog.slice(-10).map(l=>`${l.t}s ${l.src}→${l.mod} ${l.dmg}`).join(" | ") || "无") + `</span>`;
   const b = document.getElementById("startBtn");
   b.textContent = "再 次 出 发";
   b.onclick = ()=>location.reload();
