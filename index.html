@@ -30,10 +30,10 @@
   #hangarBox { background:rgba(10,16,34,.97); border:1px solid #2a4a7a; border-radius:12px; padding:18px 22px; display:flex; gap:20px; color:#cfe8ff; }
   #hangarBox h2 { color:#6dd5fa; font-size:18px; letter-spacing:3px; margin-bottom:8px; }
   #hangarCv { background:#0a0f1e; border:1px solid #2a4a7a; border-radius:8px; cursor:pointer; }
-  #hangarSide { width:230px; display:flex; flex-direction:column; }
+  #hangarSide { width:260px; display:flex; flex-direction:column; }
   #hangarRes { font-size:14px; line-height:1.8; margin-bottom:8px; }
-  #palette { display:flex; flex-direction:column; gap:6px; }
-  .palBtn { background:#101a30; color:#cfe8ff; border:1px solid #3a6a9a; border-radius:5px; padding:6px 8px; cursor:pointer; font-size:12px; text-align:left; line-height:1.5; }
+  #palette { display:grid; grid-template-columns:1fr 1fr; gap:6px; max-height:44vh; overflow-y:auto; }
+  .palBtn { background:#101a30; color:#cfe8ff; border:1px solid #3a6a9a; border-radius:5px; padding:5px 6px; cursor:pointer; font-size:11px; text-align:left; line-height:1.5; }
   .palBtn:hover:not(:disabled){ background:#1a3a5a; }
   .palBtn:disabled{ opacity:.45; cursor:not-allowed; }
   .palBtn.sel { border-color:#f1c40f; background:#1a2a4a; }
@@ -73,7 +73,7 @@
       <div id="palette"></div>
       <div id="hangarStats"></div>
       <button id="repairBtn">修理全部</button>
-      <div id="hangarHint">左键放置所选模块（必须与现有模块相邻）<br>右键或选「拆除」移除模块（返还50%材料）<br>驾驶舱不可拆除，被打爆即失败</div>
+      <div id="hangarHint">左键放置所选模块（必须与现有模块相邻）<br>右键或选「拆除」移除模块（返还50%材料）<br>WASD 平移视角 · 滚轮缩放 · 网格无上限<br>驾驶舱不可拆除，被打爆即失败</div>
       <button id="launchBtn">出 击</button>
     </div>
   </div>
@@ -146,15 +146,20 @@ cv.addEventListener("contextmenu", e=>e.preventDefault());
 
 // ================= 模块定义 =================
 const MODS = {
-  cockpit:  { name:"驾驶舱", hp:80, cost:{},                          color:"#4a7aaa", desc:"飞船核心" },
-  armor:    { name:"装甲块", hp:55, cost:{ore:10},                    color:"#6a7285", desc:"吸收伤害，保护内部" },
-  engine:   { name:"引擎",   hp:25, cost:{ore:12, scrap:4},           color:"#aa7a3a", desc:"推力 +18%" },
-  gun:      { name:"机炮",   hp:30, cost:{ore:15, scrap:8},           color:"#5a8ac0", desc:"朝船头方向射击" },
-  shield:   { name:"护盾器", hp:25, cost:{crystal:10, scrap:6},       color:"#3abaca", desc:"护盾上限 +30" },
-  collector:{ name:"牵引器", hp:20, cost:{ore:8, crystal:4},          color:"#4aba6a", desc:"拾取范围 +55" },
+  cockpit:  { name:"驾驶舱", hp:80, cost:{},                             color:"#4a7aaa", desc:"飞船核心" },
+  armor:    { name:"装甲块", hp:55, cost:{ore:10},                       color:"#6a7285", desc:"吸收伤害，保护内部" },
+  engine:   { name:"引擎",   hp:25, cost:{ore:12, scrap:4},              color:"#aa7a3a", desc:"推力 +18%" },
+  gun:      { name:"机炮",   hp:30, cost:{ore:15, scrap:8},              color:"#5a8ac0", desc:"朝船头方向射击" },
+  spread:   { name:"散射炮", hp:30, cost:{ore:30, crystal:12, scrap:15}, color:"#ba8ac0", desc:"扇形三连射" },
+  missile:  { name:"导弹舱", hp:30, cost:{ore:25, crystal:8, scrap:20},  color:"#c05a5a", desc:"自动追踪，高伤害" },
+  laser:    { name:"激光器", hp:25, cost:{crystal:15, scrap:12},         color:"#e05a7a", desc:"速射穿透光束" },
+  shield:   { name:"护盾器", hp:25, cost:{crystal:10, scrap:6},          color:"#3abaca", desc:"护盾上限 +30" },
+  collector:{ name:"牵引器", hp:20, cost:{ore:8, crystal:4},             color:"#4aba6a", desc:"拾取范围 +55" },
+  repair:   { name:"维修舱", hp:30, cost:{ore:20, crystal:15, scrap:10}, color:"#5aba9a", desc:"持续修复受损模块" },
+  reactor:  { name:"反应堆", hp:25, cost:{ore:15, crystal:20, scrap:8},  color:"#e0c04a", desc:"全武器射速 +12%" },
+  cargo:    { name:"货舱",   hp:35, cost:{ore:15, scrap:5},              color:"#a0855a", desc:"拾取资源量 +20%" },
 };
 const CELL = 16;    // 世界中模块边长(px)
-const GRID = 4;     // 网格 -4..4
 
 const RES_INFO = {
   ore:     { name:"矿石", color:"#b8c4d0" },
@@ -184,15 +189,25 @@ const p = {
   dead:false,
 };
 function recalc(){
-  let guns=0, engines=0, shields=0, collectors=0, tot=0, totMax=0;
+  let guns=0, spreads=0, rockets=0, lasers=0, engines=0, shields=0, collectors=0, repairs=0, reactors=0, cargos=0;
+  let tot=0, totMax=0;
   for(const m of ship.values()){
     if(m.t==="gun") guns++;
+    else if(m.t==="spread") spreads++;
+    else if(m.t==="missile") rockets++;
+    else if(m.t==="laser") lasers++;
     else if(m.t==="engine") engines++;
     else if(m.t==="shield") shields++;
     else if(m.t==="collector") collectors++;
+    else if(m.t==="repair") repairs++;
+    else if(m.t==="reactor") reactors++;
+    else if(m.t==="cargo") cargos++;
     tot += m.hp; totMax += m.maxHp;
   }
-  p.guns=guns; p.engines=engines; p.shields=shields; p.collectors=collectors;
+  p.guns=guns; p.spreads=spreads; p.rockets=rockets; p.lasers=lasers;
+  p.engines=engines; p.shields=shields; p.collectors=collectors;
+  p.repairs=repairs; p.reactors=reactors; p.cargos=cargos;
+  p.weapons = guns+spreads+rockets+lasers;
   p.count = ship.size;
   p.totHp = tot; p.totMax = Math.max(1,totMax);
   p.thrust = 240*(1+0.18*engines)/(1+0.012*ship.size);
@@ -247,7 +262,7 @@ function destroyModule(m){
 
 // ================= 世界实体 =================
 const cam = { x:0, y:0 };
-const bullets = [], ebullets = [], asteroids = [], enemies = [], pickups = [], parts = [], texts = [];
+const bullets = [], missiles = [], ebullets = [], asteroids = [], enemies = [], pickups = [], parts = [], texts = [];
 let wave = 0, waveState = "rest", restTimer = 3, toSpawn = 0, spawnTimer = 0, kills = 0;
 let shake = 0, gameState = "menu", started = false;
 
@@ -385,6 +400,39 @@ function drawModIcon(c, x, y, s, t, hpFrac){
     c.beginPath();
     c.moveTo(0,-u*.6); c.lineTo(u*.5,0); c.lineTo(0,u*.6); c.lineTo(-u*.5,0);
     c.closePath(); c.fill();
+  } else if(t==="spread"){
+    c.fillRect(-u*.5,-u*.5,u,u);
+    c.fillStyle = "#2a3242";
+    c.fillRect(u*.2,-u*.5,u*.7,u*.22);
+    c.fillRect(u*.3,-u*.11,u*.75,u*.22);
+    c.fillRect(u*.2,u*.28,u*.7,u*.22);
+  } else if(t==="missile"){
+    c.fillRect(-u*.5,-u*.5,u,u);
+    c.fillStyle = "#2a3242";
+    c.beginPath();
+    c.moveTo(u*.75,0); c.lineTo(-u*.1,u*.4); c.lineTo(-u*.1,-u*.4);
+    c.closePath(); c.fill();
+  } else if(t==="laser"){
+    c.fillRect(-u*.5,-u*.5,u,u);
+    c.fillStyle = "#2a3242";
+    c.beginPath(); c.arc(u*.3,0,u*.3,0,TAU); c.fill();
+    c.fillStyle = MODS[t].color;
+    c.beginPath(); c.arc(u*.3,0,u*.14,0,TAU); c.fill();
+  } else if(t==="repair"){
+    c.fillRect(-u*.5,-u*.5,u,u);
+    c.fillStyle = "#1e3a2e";
+    c.fillRect(-u*.14,-u*.42,u*.28,u*.84);
+    c.fillRect(-u*.42,-u*.14,u*.84,u*.28);
+  } else if(t==="reactor"){
+    c.fillRect(-u*.5,-u*.5,u,u);
+    c.strokeStyle = MODS[t].color;
+    c.beginPath(); c.arc(0,0,u*.42,0,TAU); c.stroke();
+    c.fillStyle = "#2a3242";
+    c.beginPath(); c.arc(0,0,u*.2,0,TAU); c.fill();
+  } else if(t==="cargo"){
+    c.fillRect(-u*.55,-u*.55,u*1.1,u*1.1);
+    c.strokeStyle = "#4a3a28";
+    c.strokeRect(-u*.3,-u*.3,u*.6,u*.6);
   }
   if(hpFrac < 1){
     c.globalAlpha = (1-hpFrac)*.6;
@@ -399,13 +447,14 @@ function drawModIcon(c, x, y, s, t, hpFrac){
 const hangarEl = document.getElementById("hangar");
 const hcv = document.getElementById("hangarCv");
 const hctx = hcv.getContext("2d");
-const HCELL = 46, HPAD = 23; // 23 + 9*46 = 437 ≈ 442
+const HCELL = 46;
 let selected = "gun";
 let hoverCell = null;
+let hCamX = 0, hCamY = 0, hZoom = 1; // 船坞视角：中心格子坐标 + 缩放
 
 const paletteEl = document.getElementById("palette");
 const palBtns = {};
-for(const t of ["gun","armor","engine","shield","collector"]){
+for(const t of ["gun","spread","missile","laser","armor","engine","shield","collector","repair","reactor","cargo"]){
   const b = document.createElement("button");
   b.className = "palBtn";
   b.dataset.t = t;
@@ -416,6 +465,7 @@ for(const t of ["gun","armor","engine","shield","collector"]){
 {
   const b = document.createElement("button");
   b.className = "palBtn";
+  b.style.gridColumn = "1 / -1";
   b.innerHTML = "<b>✕ 拆除</b><br><span class='cost'>返还 50% 材料</span>";
   b.addEventListener("click", ()=>{ selected = "erase"; updateHangarUI(); });
   paletteEl.appendChild(b);
@@ -454,7 +504,6 @@ function connectedWithout(delKey){
   return true;
 }
 function placeModule(gx,gy,t){
-  if(gx<-GRID||gx>GRID||gy<-GRID||gy>GRID) return;
   if(ship.has(key(gx,gy))) return;
   if(!hasNeighbor(gx,gy)){ addHangarText("必须与现有模块相邻"); return; }
   const c = MODS[t].cost;
@@ -484,14 +533,19 @@ function addHangarText(t){
 
 function hangarCellAt(clientX, clientY){
   const r = hcv.getBoundingClientRect();
-  const gx = Math.floor((clientX-r.left-(HPAD-HCELL/2))/HCELL)-GRID;
-  const gy = Math.floor((clientY-r.top-(HPAD-HCELL/2))/HCELL)-GRID;
-  return (gx>=-GRID&&gx<=GRID&&gy>=-GRID&&gy<=GRID)? [gx,gy] : null;
+  const S = HCELL*hZoom;
+  const gx = Math.floor(hCamX + (clientX-r.left - hcv.width/2)/S);
+  const gy = Math.floor(hCamY + (clientY-r.top - hcv.height/2)/S);
+  return [gx, gy];
 }
 hcv.addEventListener("mousemove", e=>{
   hoverCell = hangarCellAt(e.clientX, e.clientY);
 });
 hcv.addEventListener("mouseleave", ()=>{ hoverCell = null; });
+hcv.addEventListener("wheel", e=>{
+  e.preventDefault();
+  hZoom = clamp(hZoom*(e.deltaY>0?0.9:1.1), .4, 2.2);
+},{ passive:false });
 hcv.addEventListener("mousedown", e=>{
   const cell = hangarCellAt(e.clientX, e.clientY);
   if(!cell) return;
@@ -528,8 +582,10 @@ function updateHangarUI(){
     b.disabled = !canAfford(def.cost);
   }
   document.getElementById("hangarStats").innerHTML =
-    `总耐久 ${p.totHp}/${p.totMax} · 模块×${p.count}<br>` +
-    `机炮×${p.guns} · 引擎×${p.engines} · 护盾 ${p.maxShield} · 牵引 ${p.magnet}`;
+    `总耐久 ${Math.round(p.totHp)}/${p.totMax} · 模块×${p.count}<br>` +
+    `武器×${p.weapons}（炮${p.guns} 散${p.spreads} 导${p.rockets} 激${p.lasers}）<br>` +
+    `引擎×${p.engines} · 护盾 ${p.maxShield} · 牵引 ${p.magnet}<br>` +
+    `维修×${p.repairs} · 反应堆×${p.reactors} · 货舱×${p.cargos}`;
   let missing = 0;
   for(const m of ship.values()) missing += m.maxHp - m.hp;
   if(missing>0){
@@ -542,47 +598,57 @@ function updateHangarUI(){
 }
 
 function drawHangar(){
+  const cw = hcv.width, ch = hcv.height;
+  const S = HCELL*hZoom;
   hctx.fillStyle = "#0a0f1e";
-  hctx.fillRect(0,0,hcv.width,hcv.height);
-  // 网格
+  hctx.fillRect(0,0,cw,ch);
+  // 网格线（覆盖可见范围）
+  const x0 = Math.floor(hCamX - cw/2/S)-1, x1 = Math.ceil(hCamX + cw/2/S)+1;
+  const y0 = Math.floor(hCamY - ch/2/S)-1, y1 = Math.ceil(hCamY + ch/2/S)+1;
   hctx.strokeStyle = "rgba(60,90,140,.35)";
   hctx.lineWidth = 1;
-  for(let i=0;i<=GRID*2+1;i++){
-    const v = HPAD + i*HCELL - HCELL/2;
-    hctx.beginPath(); hctx.moveTo(v, HPAD-HCELL/2); hctx.lineTo(v, HPAD+HCELL*(GRID*2+1)-HCELL/2); hctx.stroke();
-    hctx.beginPath(); hctx.moveTo(HPAD-HCELL/2, v); hctx.lineTo(HPAD+HCELL*(GRID*2+1)-HCELL/2, v); hctx.stroke();
+  for(let gx=x0; gx<=x1+1; gx++){
+    const sx = cw/2 + (gx-0.5-hCamX)*S;
+    hctx.beginPath(); hctx.moveTo(sx,0); hctx.lineTo(sx,ch); hctx.stroke();
+  }
+  for(let gy=y0; gy<=y1+1; gy++){
+    const sy = ch/2 + (gy-0.5-hCamY)*S;
+    hctx.beginPath(); hctx.moveTo(0,sy); hctx.lineTo(cw,sy); hctx.stroke();
   }
   // 模块
   for(const m of ship.values()){
-    const x = HPAD + (m.gx+GRID)*HCELL, y = HPAD + (m.gy+GRID)*HCELL;
-    drawModIcon(hctx, x, y, HCELL-4, m.t, m.hp/m.maxHp);
+    const x = cw/2 + (m.gx-hCamX)*S, y = ch/2 + (m.gy-hCamY)*S;
+    if(x<-S||x>cw+S||y<-S||y>ch+S) continue;
+    drawModIcon(hctx, x, y, S-4, m.t, m.hp/m.maxHp);
   }
   // 悬停高亮
   if(hoverCell){
     const [gx,gy] = hoverCell;
-    const x = HPAD + (gx+GRID)*HCELL, y = HPAD + (gy+GRID)*HCELL;
+    const x = cw/2 + (gx-hCamX)*S, y = ch/2 + (gy-hCamY)*S;
     const occupied = ship.has(key(gx,gy));
     let ok;
     if(selected==="erase") ok = occupied && ship.get(key(gx,gy)).t!=="cockpit";
     else ok = !occupied && hasNeighbor(gx,gy) && canAfford(MODS[selected].cost);
     hctx.strokeStyle = ok? "rgba(110,220,140,.9)" : "rgba(230,80,80,.9)";
     hctx.lineWidth = 2;
-    hctx.strokeRect(x-HCELL/2+2, y-HCELL/2+2, HCELL-4, HCELL-4);
+    hctx.strokeRect(x-S/2+2, y-S/2+2, S-4, S-4);
     if(!occupied && selected!=="erase"){
       hctx.globalAlpha = .4;
-      drawModIcon(hctx, x, y, HCELL-4, selected, 1);
+      drawModIcon(hctx, x, y, S-4, selected, 1);
       hctx.globalAlpha = 1;
     }
   }
-  // 船头方向
+  // 船头方向 + 操作提示
   hctx.fillStyle = "rgba(110,213,250,.7)";
   hctx.font = "12px sans-serif";
   hctx.textAlign = "center";
-  hctx.fillText("船头 →", HPAD + (GRID*2+1)*HCELL - 30, 16);
+  hctx.fillText("船头 →", cw-32, 16);
+  hctx.fillStyle = "rgba(122,154,181,.8)";
+  hctx.fillText("WASD 平移视角 · 滚轮缩放", cw/2, 16);
   if(hangarNote){
     hctx.fillStyle = "#f1c40f";
     hctx.font = "bold 16px 'Microsoft YaHei',sans-serif";
-    hctx.fillText(hangarNote, hcv.width/2, hcv.height-14);
+    hctx.fillText(hangarNote, cw/2, ch-14);
   }
 }
 
@@ -612,7 +678,14 @@ function loop(now){
   last = now;
   if(gameState==="play" && !p.dead) update(dt);
   draw();
-  if(gameState==="hangar") drawHangar();
+  if(gameState==="hangar"){
+    const pan = 9*dt/Math.max(hZoom,.4);
+    if(keys["w"]||keys["arrowup"]) hCamY -= pan;
+    if(keys["s"]||keys["arrowdown"]) hCamY += pan;
+    if(keys["a"]||keys["arrowleft"]) hCamX -= pan;
+    if(keys["d"]||keys["arrowright"]) hCamX += pan;
+    drawHangar();
+  }
   requestAnimationFrame(loop);
 }
 
@@ -639,25 +712,51 @@ function update(dt){
   if(p.shieldDelay>0) p.shieldDelay -= dt;
   else if(p.maxShield>0 && p.shield<p.maxShield) p.shield = Math.min(p.maxShield, p.shield + p.maxShield*0.12*dt);
 
-  // ---- 机炮射击（从每个炮位发射） ----
-  if(firing){
+  // ---- 维修舱：持续修复最受损的模块 ----
+  if(p.repairs>0){
+    let worst=null, worstMissing=0;
     for(const m of ship.values()){
-      if(m.t!=="gun") continue;
-      m.cd -= dt;
-      if(m.cd<=0){
-        m.cd = 0.5;
-        const w = modWorld(m);
-        const nose = CELL*0.9;
-        bullets.push({
-          x: w.x+Math.cos(p.angle)*nose, y: w.y+Math.sin(p.angle)*nose,
-          vx: Math.cos(p.angle)*640 + p.vx*.3, vy: Math.sin(p.angle)*640 + p.vy*.3,
-          r:3, dmg:14, life:1.4,
-        });
-        beep(880,.05,"square",.02);
-      }
+      const miss = m.maxHp - m.hp;
+      if(miss > worstMissing){ worstMissing = miss; worst = m; }
     }
-  } else {
-    for(const m of ship.values()) if(m.t==="gun" && m.cd>0) m.cd -= dt;
+    if(worst){
+      worst.hp = Math.min(worst.maxHp, worst.hp + 2*p.repairs*dt);
+      if(Math.random()<.1){
+        const w = modWorld(worst);
+        parts.push({x:w.x+rand(-6,6), y:w.y+rand(-6,6), vx:0, vy:-20, life:.4, max:.4, color:"#5aba9a", size:2});
+      }
+      recalc();
+    }
+  }
+
+  // ---- 武器射击（每个武器模块独立开火） ----
+  const cdMul = Math.pow(0.88, p.reactors);
+  for(const m of ship.values()){
+    if(m.cd>0) m.cd -= dt;
+    if(!firing || m.cd>0) continue;
+    const w = modWorld(m);
+    const nose = CELL*0.9;
+    const bx = w.x+Math.cos(p.angle)*nose, by = w.y+Math.sin(p.angle)*nose;
+    if(m.t==="gun"){
+      m.cd = 0.5*cdMul;
+      bullets.push({ x:bx, y:by, vx:Math.cos(p.angle)*640+p.vx*.3, vy:Math.sin(p.angle)*640+p.vy*.3, r:3, dmg:14, life:1.4 });
+      beep(880,.05,"square",.02);
+    } else if(m.t==="spread"){
+      m.cd = 0.85*cdMul;
+      for(const off of [-0.22,0,0.22]){
+        const a2 = p.angle+off;
+        bullets.push({ x:bx, y:by, vx:Math.cos(a2)*560+p.vx*.3, vy:Math.sin(a2)*560+p.vy*.3, r:3, dmg:10, life:1.2 });
+      }
+      beep(700,.06,"square",.025);
+    } else if(m.t==="laser"){
+      m.cd = 0.32*cdMul;
+      bullets.push({ x:bx, y:by, vx:Math.cos(p.angle)*950, vy:Math.sin(p.angle)*950, r:2.5, dmg:8, life:.8, pierce:true, hit:new Set(), laser:true });
+      beep(1400,.04,"sawtooth",.02);
+    } else if(m.t==="missile"){
+      m.cd = 1.6*cdMul;
+      missiles.push({ x:bx, y:by, vx:Math.cos(p.angle)*180+p.vx, vy:Math.sin(p.angle)*180+p.vy, dmg:45, life:3.5, a:p.angle });
+      beep(300,.12,"triangle",.04);
+    }
   }
 
   // ---- 相机 ----
@@ -701,20 +800,58 @@ function update(dt){
     if(b.life<=0){ b.dead = true; continue; }
     for(const a of asteroids){
       if(a.dead) continue;
+      if(b.pierce && b.hit.has(a)) continue;
       if((b.x-a.x)**2+(b.y-a.y)**2 < (a.r+b.r)**2){
-        a.hp -= b.dmg; b.dead = true;
+        a.hp -= b.dmg;
         boom(b.x,b.y,"#aab4c4",4,120);
+        if(b.pierce) b.hit.add(a); else b.dead = true;
         if(a.hp<=0){ a.dead = true; breakAsteroid(a); }
-        break;
+        if(!b.pierce) break;
       }
     }
     if(b.dead) continue;
     for(const e of enemies){
       if(e.dead) continue;
+      if(b.pierce && b.hit.has(e)) continue;
       if((b.x-e.x)**2+(b.y-e.y)**2 < (e.r+b.r)**2){
-        e.hp -= b.dmg; b.dead = true;
+        e.hp -= b.dmg;
         boom(b.x,b.y,"#ffb27b",5,140);
         beep(500,.04,"square",.02);
+        if(b.pierce) b.hit.add(e); else b.dead = true;
+        if(e.hp<=0){ e.dead = true; killEnemy(e); }
+        if(!b.pierce) break;
+      }
+    }
+  }
+
+  // ---- 导弹（自动追踪） ----
+  for(const s of missiles){
+    s.life -= dt;
+    if(s.life<=0){ s.dead = true; boom(s.x,s.y,"#ff9a3c",10,160); continue; }
+    let tgt = null, bd = Infinity;
+    for(const e of enemies){
+      if(e.dead) continue;
+      const d = (e.x-s.x)**2+(e.y-s.y)**2;
+      if(d<bd){ bd=d; tgt=e; }
+    }
+    if(tgt){
+      const want = Math.atan2(tgt.y-s.y, tgt.x-s.x);
+      let da = want - s.a;
+      while(da>Math.PI) da-=TAU; while(da<-Math.PI) da+=TAU;
+      s.a += clamp(da, -3.5*dt, 3.5*dt);
+    }
+    const ns = Math.min(430, Math.hypot(s.vx,s.vy)+300*dt);
+    s.vx = Math.cos(s.a)*ns; s.vy = Math.sin(s.a)*ns;
+    s.x += s.vx*dt; s.y += s.vy*dt;
+    if(Math.random()<.5) parts.push({x:s.x,y:s.y,vx:rand(-15,15),vy:rand(-15,15),life:.25,max:.25,color:"#ff9a3c",size:2});
+    for(const e of enemies){
+      if(e.dead) continue;
+      if((e.x-s.x)**2+(e.y-s.y)**2 < (e.r+6)**2){
+        s.dead = true;
+        e.hp -= s.dmg;
+        boom(s.x,s.y,"#ff9a3c",18,260);
+        beep(120,.15,"sawtooth",.06);
+        shake = Math.max(shake,4);
         if(e.hp<=0){ e.dead = true; killEnemy(e); }
         break;
       }
@@ -744,16 +881,14 @@ function update(dt){
       }
       beep(220,.06,"square",.02);
     }
-    if(d < e.r + 40){
-      const hit = nearestMod(e.x, e.y);
-      if(hit.m && hit.d < e.r + CELL*.7){
-        hitModule(hit.m, e.boss?25:12);
-        if(!e.boss){
-          e.hp -= 15;
-          if(e.hp<=0){ e.dead = true; killEnemy(e); }
-        }
-        e.vx -= dx/d*200; e.vy -= dy/d*200;
+    const ram = nearestMod(e.x, e.y);
+    if(ram.m && ram.d < e.r + CELL*.7){
+      hitModule(ram.m, e.boss?25:12);
+      if(!e.boss){
+        e.hp -= 15;
+        if(e.hp<=0){ e.dead = true; killEnemy(e); }
       }
+      e.vx -= dx/d*200; e.vy -= dy/d*200;
     }
   }
 
@@ -771,14 +906,13 @@ function update(dt){
   // ---- 小行星撞飞船 ----
   for(const a of asteroids){
     if(a.dead) continue;
-    const dx = p.x-a.x, dy = p.y-a.y, d = Math.hypot(dx,dy)||1;
-    if(d < a.r + 60){
-      const hit = nearestMod(a.x, a.y);
-      if(hit.m && hit.d < a.r + CELL*.6){
-        hitModule(hit.m, 6 + a.r*.15);
-        p.vx += dx/d*260; p.vy += dy/d*260;
-        a.vx -= dx/d*60; a.vy -= dy/d*60;
-      }
+    const dx = p.x-a.x, dy = p.y-a.y;
+    const hit = nearestMod(a.x, a.y);
+    if(hit.m && hit.d < a.r + CELL*.6){
+      const d = Math.hypot(dx,dy)||1;
+      hitModule(hit.m, 6 + a.r*.15);
+      p.vx += dx/d*260; p.vy += dy/d*260;
+      a.vx -= dx/d*60; a.vy -= dy/d*60;
     }
   }
 
@@ -792,8 +926,9 @@ function update(dt){
     k.x += k.vx*dt; k.y += k.vy*dt;
     if(d < 24){
       k.dead = true;
-      res[k.type] += k.val;
-      addText(p.x+rand(-14,14), p.y-26, "+"+k.val+" "+RES_INFO[k.type].name, RES_INFO[k.type].color);
+      const gain = Math.ceil(k.val*(1+0.2*p.cargos));
+      res[k.type] += gain;
+      addText(p.x+rand(-14,14), p.y-26, "+"+gain+" "+RES_INFO[k.type].name, RES_INFO[k.type].color);
       beep(1200,.06,"sine",.04);
     }
   }
@@ -804,6 +939,7 @@ function update(dt){
 
   // ---- 清理 ----
   for(let i=bullets.length-1;i>=0;i--) if(bullets[i].dead) bullets.splice(i,1);
+  for(let i=missiles.length-1;i>=0;i--) if(missiles[i].dead) missiles.splice(i,1);
   for(let i=ebullets.length-1;i>=0;i--) if(ebullets[i].dead) ebullets.splice(i,1);
   for(let i=asteroids.length-1;i>=0;i--) if(asteroids[i].dead) asteroids.splice(i,1);
   for(let i=enemies.length-1;i>=0;i--) if(enemies[i].dead) enemies.splice(i,1);
@@ -886,10 +1022,20 @@ function draw(){
   }
 
   // 子弹
-  ctx.fillStyle = "#6dd5fa";
   for(const b of bullets){
-    ctx.shadowColor = "#6dd5fa"; ctx.shadowBlur = 8;
+    const c = b.laser? "#ff7a9a" : "#6dd5fa";
+    ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 8;
     ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,TAU); ctx.fill();
+  }
+  // 导弹
+  for(const s of missiles){
+    ctx.save();
+    ctx.translate(s.x,s.y); ctx.rotate(s.a);
+    ctx.fillStyle = "#e0a05a";
+    ctx.shadowColor = "#ff9a3c"; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.moveTo(8,0); ctx.lineTo(-5,4); ctx.lineTo(-2,0); ctx.lineTo(-5,-4);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
   ctx.fillStyle = "#ff5a4a";
   for(const b of ebullets){
@@ -977,7 +1123,7 @@ function updateHUD(){
     `<span style="color:#6dd5fa">◆ 晶体 ${res.crystal}</span> &nbsp; ` +
     `<span style="color:#f39c12">⚙ 零件 ${res.scrap}</span><br>` +
     `第 ${Math.max(1,wave)} 波 ${waveState==="rest"?"· 休整中("+Math.ceil(restTimer)+"s)":"· 剩余敌人 "+(enemies.length+toSpawn)} · 击坠 ${kills}<br>` +
-    `<span style="color:#7a9ab5;font-size:12px">机炮×${p.guns} 引擎×${p.engines} 护盾×${p.shields} 牵引×${p.collectors}</span>`;
+    `<span style="color:#7a9ab5;font-size:12px">武器×${p.weapons} 引擎×${p.engines} 盾×${p.shields} 引×${p.collectors} 修×${p.repairs} 堆×${p.reactors} 舱×${p.cargos}</span>`;
 }
 
 // ================= 开始 / 结束 =================
