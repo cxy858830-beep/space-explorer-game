@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>星际远征 · 太空探索</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#04040e; font-family:"Microsoft YaHei","PingFang SC",sans-serif; }
+  #game { display:block; cursor:crosshair; }
+  .panel { position:absolute; color:#cfe8ff; user-select:none; }
+  #hud { top:10px; left:12px; font-size:14px; text-shadow:0 0 6px #000; pointer-events:none; }
+  #hud .bar { width:220px; height:10px; background:#1a1a2a; border:1px solid #555; border-radius:3px; margin:3px 0 8px; overflow:hidden; }
+  #hud .bar > div { height:100%; transition:width .15s; }
+  #hpFill { background:linear-gradient(90deg,#e74c3c,#ff7b54); }
+  #shFill { background:linear-gradient(90deg,#2980b9,#6dd5fa); }
+  #res { margin-top:4px; line-height:1.7; }
+  #upg { top:10px; right:10px; width:240px; background:rgba(8,12,28,.85); border:1px solid #2a4a7a; border-radius:8px; padding:10px; font-size:13px; max-height:94vh; overflow-y:auto; }
+  #upg h3 { color:#6dd5fa; margin-bottom:8px; font-size:14px; letter-spacing:1px; }
+  .upgItem { margin-bottom:8px; }
+  .upgItem button { width:100%; background:#101a30; color:#cfe8ff; border:1px solid #3a6a9a; border-radius:5px; padding:6px 8px; cursor:pointer; font-size:12px; text-align:left; line-height:1.5; }
+  .upgItem button:hover:not(:disabled){ background:#1a3a5a; border-color:#6dd5fa; }
+  .upgItem button:disabled{ opacity:.45; cursor:not-allowed; }
+  .cost { color:#f1c40f; }
+  .lv { color:#6dd5fa; float:right; }
+  #msg { top:16%; width:100%; text-align:center; font-size:36px; font-weight:bold; color:#6dd5fa; text-shadow:0 0 18px #2980b9; pointer-events:none; opacity:0; transition:opacity .4s; }
+  #tip { bottom:10px; left:12px; font-size:12px; color:#7a9ab5; pointer-events:none; text-shadow:0 0 4px #000; }
+  #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(3,5,15,.92); color:#cfe8ff; text-align:center; z-index:10; }
+  #overlay h1 { font-size:44px; color:#6dd5fa; text-shadow:0 0 24px #2980b9; margin-bottom:18px; letter-spacing:6px; }
+  #overlay p { font-size:15px; line-height:2; color:#9ab8d5; }
+  #overlay .keys { color:#f1c40f; }
+  #overlay button { margin-top:26px; font-size:18px; padding:12px 44px; background:#123; color:#6dd5fa; border:2px solid #3a6a9a; border-radius:8px; cursor:pointer; letter-spacing:3px; }
+  #overlay button:hover { background:#1a3a5a; border-color:#6dd5fa; }
+  #overStats { margin-top:10px; font-size:16px; color:#f1c40f; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="panel">
+  <div>船体</div>
+  <div class="bar"><div id="hpFill"></div></div>
+  <div>护盾</div>
+  <div class="bar"><div id="shFill"></div></div>
+  <div id="res"></div>
+</div>
+
+<div id="upg" class="panel">
+  <h3>◆ 飞船扩建 / 升级 ◆</h3>
+  <div id="upgList"></div>
+</div>
+
+<div id="msg" class="panel"></div>
+<div id="tip" class="panel">WASD/方向键 移动 · 鼠标瞄准 · 左键射击 · 击碎小行星采矿 · 右侧面板升级飞船</div>
+
+<div id="overlay">
+  <h1>星 际 远 征</h1>
+  <p>你是一名孤独的星际拓荒者。击碎小行星收集 <b style="color:#b8c4d0">矿石</b> 与 <b style="color:#6dd5fa">晶体</b>，<br>
+  击落敌舰回收 <b style="color:#f39c12">零件</b>，在右侧面板中不断扩建、强化你的飞船。<br>
+  敌舰一波比一波更强——每 5 波会出现一艘 <b style="color:#e74c3c">旗舰</b>。活下去，变得更强。</p>
+  <p style="margin-top:14px"><span class="keys">W A S D</span> 移动 &nbsp;·&nbsp; <span class="keys">鼠标</span> 瞄准 &nbsp;·&nbsp; <span class="keys">左键</span> 射击</p>
+  <div id="overStats"></div>
+  <button id="startBtn" type="button">启 航</button>
+</div>
+
+<script>
+"use strict";
+// 出错时直接显示在页面上，方便排查
+window.onerror = function(msg, src, line){
+  var el = document.getElementById("errBox");
+  if(!el){
+    el = document.createElement("div");
+    el.id = "errBox";
+    el.style.cssText = "position:fixed;bottom:40px;left:50%;transform:translateX(-50%);background:#5a1010;color:#ffd0d0;padding:10px 18px;border:1px solid #e74c3c;border-radius:6px;z-index:99;font:13px monospace;max-width:90%;";
+    document.body.appendChild(el);
+  }
+  el.textContent = "脚本错误: " + msg + " (第" + line + "行)";
+  return false;
+};
+// ================= 基础 =================
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+let W = 0, H = 0;
+function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; }
+addEventListener("resize", resize); resize();
+
+const rand = (a,b)=>a+Math.random()*(b-a);
+const clamp = (v,a,b)=>v<a?a:v>b?b:v;
+const TAU = Math.PI*2;
+
+// ================= 音效（简易合成） =================
+let AC = null;
+function beep(freq, dur, type, vol){
+  try{
+    if(!AC) AC = new (window.AudioContext||window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type||"square"; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol||0.05, AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime+dur);
+    o.connect(g); g.connect(AC.destination);
+    o.start(); o.stop(AC.currentTime+dur);
+  }catch(e){}
+}
+
+// ================= 输入 =================
+const keys = {};
+let mx = 0, my = 0, firing = false;
+addEventListener("keydown", e=>{ keys[e.key.toLowerCase()] = true; });
+addEventListener("keyup",   e=>{ keys[e.key.toLowerCase()] = false; });
+cv.addEventListener("mousemove", e=>{ mx = e.clientX; my = e.clientY; });
+cv.addEventListener("mousedown", ()=>{ firing = true; });
+addEventListener("mouseup", ()=>{ firing = false; });
+cv.addEventListener("contextmenu", e=>e.preventDefault());
+
+// ================= 资源与升级 =================
+const res = { ore: 0, crystal: 0, scrap: 0 };
+const RES_INFO = {
+  ore:     { name:"矿石", color:"#b8c4d0" },
+  crystal: { name:"晶体", color:"#6dd5fa" },
+  scrap:   { name:"零件", color:"#f39c12" },
+};
+
+const UPGRADES = [
+  { id:"gun",    name:"主炮强化",   desc:"主炮伤害 +25%",            max:10, cost:l=>({ore:20+l*18,  crystal:4+l*4}) },
+  { id:"rate",   name:"射速提升",   desc:"射速 +18%",                max:8,  cost:l=>({ore:15+l*14,  scrap:8+l*7}) },
+  { id:"hull",   name:"扩建船体",   desc:"生命上限 +30，船体变大",   max:10, cost:l=>({ore:35+l*26,  scrap:10+l*8}) },
+  { id:"engine", name:"引擎强化",   desc:"飞行速度 +15%",            max:6,  cost:l=>({ore:18+l*14,  crystal:3+l*3}) },
+  { id:"shield", name:"护盾发生器", desc:"护盾上限 +25",             max:8,  cost:l=>({crystal:8+l*7, scrap:6+l*5}) },
+  { id:"magnet", name:"牵引光束",   desc:"拾取范围 +45",             max:6,  cost:l=>({ore:12+l*10,  crystal:2+l*2}) },
+  { id:"side",   name:"侧翼炮组",   desc:"加装一对侧翼炮（扩建机翼）", max:2,  cost:l=>({ore:60+l*70,  crystal:20+l*18, scrap:25+l*20}) },
+];
+
+// ================= 玩家 =================
+const p = {
+  x:0, y:0, vx:0, vy:0, angle:0, r:14,
+  hp:100, maxHp:100, shield:0, maxShield:0, shieldDelay:0,
+  damage:12, fireRate:3, fireTimer:0, thrust:260, magnet:90,
+  lv:{ gun:0, rate:0, hull:0, engine:0, shield:0, magnet:0, side:0 },
+  hitCd:0, dead:false,
+};
+function recalc(){
+  p.maxHp     = 100 + p.lv.hull*30;
+  p.damage    = 12 * (1 + 0.25*p.lv.gun);
+  p.fireRate  = 3  * (1 + 0.18*p.lv.rate);
+  p.thrust    = 260 * (1 + 0.15*p.lv.engine);
+  p.maxShield = p.lv.shield*25;
+  p.magnet    = 90 + p.lv.magnet*45;
+  p.r         = 14 + p.lv.hull*1.2;
+  p.hp = Math.min(p.hp, p.maxHp);
+  p.shield = Math.min(p.shield, p.maxShield);
+}
+
+// ================= 世界实体 =================
+const cam = { x:0, y:0 };
+const bullets = [], ebullets = [], asteroids = [], enemies = [], pickups = [], parts = [], texts = [];
+let wave = 0, waveState = "rest", restTimer = 3, toSpawn = 0, spawnTimer = 0, kills = 0;
+let shake = 0;
+
+function addText(x,y,str,color){ texts.push({x,y,str,life:1.1,color:color||"#fff"}); }
+function boom(x,y,color,n,spd){
+  for(let i=0;i<(n||14);i++){
+    const a = rand(0,TAU), s = rand(30,spd||220);
+    parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(.3,.8),max:.8,color,size:rand(1.5,3.5)});
+  }
+}
+
+// ---- 小行星 ----
+function spawnAsteroid(){
+  const a = rand(0,TAU), d = rand(700, 1800);
+  const x = p.x + Math.cos(a)*d, y = p.y + Math.sin(a)*d;
+  // 避免和其它小行星重叠
+  for(const o of asteroids) if((o.x-x)**2+(o.y-y)**2 < (o.r+60)**2) return;
+  const r = rand(24, 52);
+  asteroids.push({ x,y, r, hp:r*2.2, maxHp:r*2.2, vx:rand(-15,15), vy:rand(-15,15),
+                   rot:rand(0,TAU), rotSpd:rand(-.6,.6), seed:Math.random()*1000 });
+}
+function breakAsteroid(a){
+  boom(a.x, a.y, "#8a94a5", 18, 260);
+  beep(90, .18, "sawtooth", .06);
+  const n = 2 + Math.floor(rand(1,3));
+  for(let i=0;i<n;i++) drop(a.x, a.y, "ore", Math.ceil(rand(3,7)));
+  if(Math.random() < .28) drop(a.x, a.y, "crystal", Math.ceil(rand(1,3)));
+  if(a.r > 34){ // 分裂成小块
+    for(let i=0;i<2;i++){
+      asteroids.push({ x:a.x+rand(-20,20), y:a.y+rand(-20,20), r:a.r*0.55, hp:a.r, maxHp:a.r,
+        vx:rand(-60,60), vy:rand(-60,60), rot:rand(0,TAU), rotSpd:rand(-1,1), seed:Math.random()*1000 });
+    }
+  }
+}
+
+// ---- 掉落物 ----
+function drop(x,y,type,val){
+  const a = rand(0,TAU), s = rand(20,80);
+  pickups.push({ x:x+rand(-10,10), y:y+rand(-10,10), vx:Math.cos(a)*s, vy:Math.sin(a)*s,
+                 type, val, life:30, r:6 });
+}
+
+// ---- 敌人 ----
+function spawnWave(){
+  wave++;
+  waveState = "combat";
+  showMsg("第 " + wave + " 波");
+  toSpawn = 3 + wave*2;
+  if(wave % 5 === 0) toSpawn = Math.floor(toSpawn/2); // 旗舰波减少杂兵
+  spawnTimer = 0;
+  if(wave % 5 === 0){
+    const a = rand(0,TAU);
+    enemies.push(makeEnemy(p.x+Math.cos(a)*900, p.y+Math.sin(a)*900, true));
+    showMsg("⚠ 第 " + wave + " 波 · 旗舰来袭 ⚠");
+  }
+}
+function makeEnemy(x,y,boss){
+  const hp = boss ? 260 + wave*60 : 26 + wave*7;
+  return { x, y, vx:0, vy:0, hp, maxHp:hp, boss:!!boss,
+           r: boss?44:13,
+           speed: boss?70: rand(70,100)+wave*3,
+           dmg: boss? 16+wave*1.5 : 7+wave*1.1,
+           fireTimer: rand(.5,1.5), strafe: Math.random()<.5?1:-1 };
+}
+function killEnemy(e){
+  kills++;
+  boom(e.x, e.y, e.boss?"#ff9a3c":"#e74c3c", e.boss?40:16, e.boss?380:240);
+  beep(e.boss?50:70, e.boss?.5:.2, "sawtooth", .08);
+  shake = Math.max(shake, e.boss?14:5);
+  const n = e.boss? 8 : 2+Math.floor(rand(0,2));
+  for(let i=0;i<n;i++) drop(e.x, e.y, "scrap", e.boss?Math.ceil(rand(4,8)):Math.ceil(rand(2,5)));
+  if(e.boss){ for(let i=0;i<6;i++) drop(e.x, e.y, "crystal", Math.ceil(rand(2,5))); }
+  else if(Math.random() < .18) drop(e.x, e.y, "crystal", 2);
+}
+
+// ================= 消息 =================
+const msgEl = document.getElementById("msg");
+let msgTimer = null;
+function showMsg(t){
+  msgEl.textContent = t; msgEl.style.opacity = 1;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(()=>msgEl.style.opacity = 0, 2200);
+}
+
+// ================= 升级面板 =================
+const upgList = document.getElementById("upgList");
+const upgRefs = [];
+UPGRADES.forEach(u=>{
+  const div = document.createElement("div");
+  div.className = "upgItem";
+  const btn = document.createElement("button");
+  btn.innerHTML = `<b>${u.name}</b><span class="lv"></span><br><span class="d"></span><br><span class="cost"></span>`;
+  btn.addEventListener("click", ()=>buy(u.id));
+  div.appendChild(btn); upgList.appendChild(div);
+  upgRefs.push({ u, btn, lv:btn.querySelector(".lv"), d:btn.querySelector(".d"), cost:btn.querySelector(".cost") });
+});
+function costStr(c){
+  const s = [];
+  if(c.ore)     s.push("矿石×"+c.ore);
+  if(c.crystal) s.push("晶体×"+c.crystal);
+  if(c.scrap)   s.push("零件×"+c.scrap);
+  return s.join(" ");
+}
+function canAfford(c){ return res.ore>=(c.ore||0) && res.crystal>=(c.crystal||0) && res.scrap>=(c.scrap||0); }
+function buy(id){
+  const u = UPGRADES.find(x=>x.id===id);
+  const lv = p.lv[id];
+  if(lv >= u.max) return;
+  const c = u.cost(lv);
+  if(!canAfford(c)){ beep(160,.12,"square",.05); return; }
+  res.ore -= c.ore||0; res.crystal -= c.crystal||0; res.scrap -= c.scrap||0;
+  p.lv[id]++;
+  recalc();
+  if(id==="hull") p.hp = Math.min(p.maxHp, p.hp+30);
+  if(id==="shield") p.shield = Math.min(p.maxShield, p.shield+25);
+  beep(660,.15,"triangle",.07);
+  addText(p.x, p.y-30, u.name+" Lv."+p.lv[id], "#6dd5fa");
+}
+function updatePanel(){
+  for(const r of upgRefs){
+    const lv = p.lv[r.u.id];
+    r.lv.textContent = "Lv."+lv+"/"+r.u.max;
+    if(lv >= r.u.max){
+      r.d.textContent = r.u.desc;
+      r.cost.textContent = "已满级";
+      r.btn.disabled = true;
+    } else {
+      const c = r.u.cost(lv);
+      r.d.textContent = r.u.desc;
+      r.cost.textContent = costStr(c);
+      r.btn.disabled = !canAfford(c);
+    }
+  }
+}
+
+// ================= 星空背景 =================
+const starLayers = [];
+for(let L=0; L<3; L++){
+  const stars = [];
+  for(let i=0;i<90;i++) stars.push({ x:Math.random()*2000, y:Math.random()*2000, s:rand(.5,1.6+L), a:rand(.3,.9) });
+  starLayers.push({ stars, par: 0.15+L*0.25 });
+}
+
+// ================= 伤害 =================
+function damagePlayer(d){
+  if(p.hitCd > 0 || p.dead) return;
+  p.hitCd = .25;
+  p.shieldDelay = 4;
+  if(p.shield > 0){
+    const absorbed = Math.min(p.shield, d);
+    p.shield -= absorbed; d -= absorbed;
+  }
+  if(d > 0){
+    p.hp -= d;
+    shake = Math.max(shake, 6);
+    beep(120,.15,"sawtooth",.06);
+    boom(p.x, p.y, "#ff7b54", 8, 180);
+  } else {
+    beep(300,.08,"sine",.04);
+  }
+  if(p.hp <= 0){
+    p.hp = 0; p.dead = true;
+    boom(p.x, p.y, "#ff7b54", 60, 420);
+    beep(45, 1, "sawtooth", .1);
+    setTimeout(gameOver, 900);
+  }
+}
+function gameOver(){
+  const ov = document.getElementById("overlay");
+  ov.classList.remove("hidden");
+  ov.querySelector("h1").textContent = "飞 船 坠 毁";
+  document.getElementById("overStats").innerHTML =
+    `你坚持到了第 <b>${wave}</b> 波 · 击坠敌舰 <b>${kills}</b> 艘`;
+  document.getElementById("startBtn").textContent = "再 次 出 发";
+  document.getElementById("startBtn").onclick = ()=>location.reload();
+}
+
+// ================= 主循环 =================
+let last = performance.now();
+function loop(now){
+  const dt = Math.min((now-last)/1000, .05);
+  last = now;
+  if(!p.dead) update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function update(dt){
+  // ---- 玩家移动 ----
+  let ax = 0, ay = 0;
+  if(keys["w"]||keys["arrowup"]) ay -= 1;
+  if(keys["s"]||keys["arrowdown"]) ay += 1;
+  if(keys["a"]||keys["arrowleft"]) ax -= 1;
+  if(keys["d"]||keys["arrowright"]) ax += 1;
+  if(ax||ay){
+    const l = Math.hypot(ax,ay);
+    p.vx += ax/l*p.thrust*dt*4;
+    p.vy += ay/l*p.thrust*dt*4;
+    // 尾焰
+    if(Math.random()<.5) parts.push({x:p.x-Math.cos(p.angle)*p.r, y:p.y-Math.sin(p.angle)*p.r,
+      vx:-p.vx*.2+rand(-20,20), vy:-p.vy*.2+rand(-20,20), life:.3, max:.3, color:"#6dd5fa", size:2});
+  }
+  p.vx *= (1-2.2*dt); p.vy *= (1-2.2*dt);
+  const spd = Math.hypot(p.vx,p.vy), maxSpd = p.thrust*1.15;
+  if(spd > maxSpd){ p.vx *= maxSpd/spd; p.vy *= maxSpd/spd; }
+  p.x += p.vx*dt; p.y += p.vy*dt;
+  p.angle = Math.atan2(my-(p.y-cam.y), mx-(p.x-cam.x));
+  if(p.hitCd>0) p.hitCd -= dt;
+
+  // ---- 护盾回复 ----
+  if(p.shieldDelay>0) p.shieldDelay -= dt;
+  else if(p.maxShield>0 && p.shield<p.maxShield) p.shield = Math.min(p.maxShield, p.shield + p.maxShield*0.12*dt);
+
+  // ---- 射击 ----
+  p.fireTimer -= dt;
+  if(firing && p.fireTimer <= 0){
+    p.fireTimer = 1/p.fireRate;
+    const nose = p.r+6;
+    shoot(p.x+Math.cos(p.angle)*nose, p.y+Math.sin(p.angle)*nose, p.angle);
+    if(p.lv.side>=1){
+      shoot(p.x+Math.cos(p.angle+1.9)*p.r, p.y+Math.sin(p.angle+1.9)*p.r, p.angle+0.12);
+      shoot(p.x+Math.cos(p.angle-1.9)*p.r, p.y+Math.sin(p.angle-1.9)*p.r, p.angle-0.12);
+    }
+    if(p.lv.side>=2){
+      shoot(p.x, p.y, p.angle+0.28);
+      shoot(p.x, p.y, p.angle-0.28);
+    }
+    beep(880,.05,"square",.025);
+  }
+
+  // ---- 相机 ----
+  cam.x += (p.x - W/2 - cam.x)*Math.min(1, dt*6);
+  cam.y += (p.y - H/2 - cam.y)*Math.min(1, dt*6);
+  if(shake>0) shake *= (1-6*dt);
+
+  // ---- 波次 ----
+  if(waveState==="rest"){
+    restTimer -= dt;
+    if(restTimer<=0) spawnWave();
+  } else {
+    if(toSpawn>0){
+      spawnTimer -= dt;
+      if(spawnTimer<=0){
+        spawnTimer = Math.max(.3, 1.2 - wave*.05);
+        toSpawn--;
+        const a = rand(0,TAU), d = rand(650,950);
+        enemies.push(makeEnemy(p.x+Math.cos(a)*d, p.y+Math.sin(a)*d, false));
+      }
+    } else if(enemies.length===0){
+      waveState = "rest"; restTimer = 4;
+      showMsg("波次清除！ +" + (15+wave*5) + " 矿石");
+      res.ore += 15+wave*5;
+      p.hp = Math.min(p.maxHp, p.hp + p.maxHp*.15);
+    }
+  }
+
+  // ---- 小行星维护 ----
+  while(asteroids.length < 14) spawnAsteroid();
+  for(const a of asteroids){
+    a.x += a.vx*dt; a.y += a.vy*dt; a.rot += a.rotSpd*dt;
+    // 离玩家太远的移除
+    if((a.x-p.x)**2+(a.y-p.y)**2 > 2400*2400) a.dead = true;
+  }
+
+  // ---- 玩家子弹 ----
+  for(const b of bullets){
+    b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
+    if(b.life<=0){ b.dead = true; continue; }
+    for(const a of asteroids){
+      if(a.dead) continue;
+      if((b.x-a.x)**2+(b.y-a.y)**2 < (a.r+b.r)**2){
+        a.hp -= b.dmg; b.dead = true;
+        boom(b.x,b.y,"#aab4c4",4,120);
+        if(a.hp<=0){ a.dead = true; breakAsteroid(a); }
+        break;
+      }
+    }
+    if(b.dead) continue;
+    for(const e of enemies){
+      if(e.dead) continue;
+      if((b.x-e.x)**2+(b.y-e.y)**2 < (e.r+b.r)**2){
+        e.hp -= b.dmg; b.dead = true;
+        boom(b.x,b.y,"#ffb27b",5,140);
+        beep(500,.04,"square",.02);
+        if(e.hp<=0){ e.dead = true; killEnemy(e); }
+        break;
+      }
+    }
+  }
+
+  // ---- 敌人 ----
+  for(const e of enemies){
+    const dx = p.x-e.x, dy = p.y-e.y, d = Math.hypot(dx,dy)||1;
+    const want = e.boss? 340 : 240;
+    let tx, ty;
+    if(d > want){ tx = dx/d; ty = dy/d; }
+    else { tx = -dy/d*e.strafe; ty = dx/d*e.strafe; } // 环绕
+    e.vx += (tx*e.speed - e.vx)*Math.min(1,dt*2);
+    e.vy += (ty*e.speed - e.vy)*Math.min(1,dt*2);
+    e.x += e.vx*dt; e.y += e.vy*dt;
+    // 开火
+    e.fireTimer -= dt;
+    if(e.fireTimer<=0 && d < 620){
+      e.fireTimer = e.boss? .9 : 1.7;
+      const ang = Math.atan2(dy,dx);
+      const shots = e.boss? [-0.25,0,0.25] : [0];
+      for(const off of shots){
+        const a2 = ang+off+rand(-.04,.04);
+        ebullets.push({ x:e.x+Math.cos(a2)*e.r, y:e.y+Math.sin(a2)*e.r,
+                        vx:Math.cos(a2)*(e.boss?300:320), vy:Math.sin(a2)*(e.boss?300:320),
+                        r: e.boss?6:4, dmg:e.dmg, life:4 });
+      }
+      beep(220,.06,"square",.02);
+    }
+    // 撞玩家
+    if(d < e.r+p.r){
+      damagePlayer(e.boss?25:12);
+      e.hp -= e.boss?0:15;
+      if(e.hp<=0 && !e.boss){ e.dead = true; killEnemy(e); }
+    }
+  }
+
+  // ---- 敌方子弹 ----
+  for(const b of ebullets){
+    b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
+    if(b.life<=0){ b.dead = true; continue; }
+    if((b.x-p.x)**2+(b.y-p.y)**2 < (p.r+b.r)**2){
+      b.dead = true; damagePlayer(b.dmg);
+    }
+  }
+
+  // ---- 小行星撞玩家 ----
+  for(const a of asteroids){
+    if(a.dead) continue;
+    const dx = p.x-a.x, dy = p.y-a.y, d = Math.hypot(dx,dy)||1;
+    if(d < a.r+p.r){
+      damagePlayer(6 + a.r*.15);
+      p.vx += dx/d*260; p.vy += dy/d*260;
+      a.vx -= dx/d*60; a.vy -= dy/d*60;
+    }
+  }
+
+  // ---- 拾取物 ----
+  for(const k of pickups){
+    k.life -= dt;
+    if(k.life<=0){ k.dead = true; continue; }
+    k.vx *= (1-2*dt); k.vy *= (1-2*dt);
+    const dx = p.x-k.x, dy = p.y-k.y, d = Math.hypot(dx,dy)||1;
+    if(d < p.magnet){ k.vx += dx/d*700*dt; k.vy += dy/d*700*dt; }
+    k.x += k.vx*dt; k.y += k.vy*dt;
+    if(d < p.r+8){
+      k.dead = true;
+      res[k.type] += k.val;
+      addText(p.x+rand(-14,14), p.y-22, "+"+k.val+" "+RES_INFO[k.type].name, RES_INFO[k.type].color);
+      beep(1200,.06,"sine",.04);
+    }
+  }
+
+  // ---- 粒子 / 浮动文字 ----
+  for(const q of parts){ q.x+=q.vx*dt; q.y+=q.vy*dt; q.life-=dt; }
+  for(const t of texts){ t.y -= 34*dt; t.life -= dt; }
+
+  // ---- 清理 ----
+  for(let i=bullets.length-1;i>=0;i--) if(bullets[i].dead) bullets.splice(i,1);
+  for(let i=ebullets.length-1;i>=0;i--) if(ebullets[i].dead) ebullets.splice(i,1);
+  for(let i=asteroids.length-1;i>=0;i--) if(asteroids[i].dead) asteroids.splice(i,1);
+  for(let i=enemies.length-1;i>=0;i--) if(enemies[i].dead) enemies.splice(i,1);
+  for(let i=pickups.length-1;i>=0;i--) if(pickups[i].dead) pickups.splice(i,1);
+  for(let i=parts.length-1;i>=0;i--) if(parts[i].life<=0) parts.splice(i,1);
+  for(let i=texts.length-1;i>=0;i--) if(texts[i].life<=0) texts.splice(i,1);
+}
+
+function shoot(x,y,a){
+  const s = 620;
+  bullets.push({ x,y, vx:Math.cos(a)*s+p.vx*.3, vy:Math.sin(a)*s+p.vy*.3, r:3, dmg:p.damage, life:1.4 });
+}
+
+// ================= 绘制 =================
+function draw(){
+  ctx.fillStyle = "#04040e";
+  ctx.fillRect(0,0,W,H);
+
+  // 星空（视差）
+  for(const L of starLayers){
+    for(const s of L.stars){
+      let sx = (s.x - cam.x*L.par) % 2000; if(sx<0) sx += 2000;
+      let sy = (s.y - cam.y*L.par) % 2000; if(sy<0) sy += 2000;
+      if(sx>W||sy>H) continue;
+      ctx.globalAlpha = s.a;
+      ctx.fillStyle = "#cfe8ff";
+      ctx.fillRect(sx, sy, s.s, s.s);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  const shx = rand(-shake,shake), shy = rand(-shake,shake);
+  ctx.save();
+  ctx.translate(-cam.x+shx, -cam.y+shy);
+
+  // 小行星
+  for(const a of asteroids){
+    ctx.save();
+    ctx.translate(a.x,a.y); ctx.rotate(a.rot);
+    ctx.beginPath();
+    const n = 8;
+    for(let i=0;i<n;i++){
+      const ang = i/n*TAU;
+      const rr = a.r * (0.8 + 0.25*Math.sin(a.seed + i*2.7));
+      const px = Math.cos(ang)*rr, py = Math.sin(ang)*rr;
+      i? ctx.lineTo(px,py) : ctx.moveTo(px,py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#3a3f4d"; ctx.fill();
+    ctx.strokeStyle = "#6a7285"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+    // 血条（受损时）
+    if(a.hp < a.maxHp){
+      ctx.fillStyle = "#222"; ctx.fillRect(a.x-a.r, a.y-a.r-10, a.r*2, 4);
+      ctx.fillStyle = "#b8c4d0"; ctx.fillRect(a.x-a.r, a.y-a.r-10, a.r*2*(a.hp/a.maxHp), 4);
+    }
+  }
+
+  // 拾取物
+  for(const k of pickups){
+    ctx.save();
+    ctx.translate(k.x,k.y);
+    ctx.rotate(performance.now()/400);
+    ctx.fillStyle = RES_INFO[k.type].color;
+    ctx.shadowColor = RES_INFO[k.type].color; ctx.shadowBlur = 8;
+    const s = k.type==="crystal"?7:5;
+    ctx.fillRect(-s/2,-s/2,s,s);
+    ctx.restore();
+  }
+
+  // 敌人
+  for(const e of enemies){
+    ctx.save();
+    ctx.translate(e.x,e.y);
+    const ang = Math.atan2(p.y-e.y, p.x-e.x);
+    ctx.rotate(ang);
+    ctx.fillStyle = e.boss? "#7a1f1f" : "#8e2f3c";
+    ctx.strokeStyle = e.boss? "#ff6b4a" : "#e74c3c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(e.r,0); ctx.lineTo(-e.r*.7, e.r*.75); ctx.lineTo(-e.r*.35,0); ctx.lineTo(-e.r*.7,-e.r*.75);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    if(e.boss){
+      ctx.fillStyle = "#ff6b4a";
+      ctx.beginPath(); ctx.arc(0,0,e.r*.35,0,TAU); ctx.fill();
+    }
+    ctx.restore();
+    ctx.fillStyle = "#222"; ctx.fillRect(e.x-e.r, e.y-e.r-12, e.r*2, 4);
+    ctx.fillStyle = "#e74c3c"; ctx.fillRect(e.x-e.r, e.y-e.r-12, e.r*2*Math.max(0,e.hp/e.maxHp), 4);
+  }
+
+  // 子弹
+  ctx.fillStyle = "#6dd5fa";
+  for(const b of bullets){
+    ctx.shadowColor = "#6dd5fa"; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,TAU); ctx.fill();
+  }
+  ctx.fillStyle = "#ff5a4a";
+  for(const b of ebullets){
+    ctx.shadowColor = "#ff5a4a"; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,TAU); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+
+  // 粒子
+  for(const q of parts){
+    ctx.globalAlpha = Math.max(0, q.life/q.max);
+    ctx.fillStyle = q.color;
+    ctx.fillRect(q.x-q.size/2, q.y-q.size/2, q.size, q.size);
+  }
+  ctx.globalAlpha = 1;
+
+  // 玩家飞船
+  if(!p.dead){
+    ctx.save();
+    ctx.translate(p.x,p.y); ctx.rotate(p.angle);
+    const hull = p.lv.hull;
+    // 侧翼扩建舱体
+    for(let i=0;i<hull;i++){
+      const off = (i%2? 1:-1) * (p.r*.85 + Math.floor(i/2)*5);
+      ctx.fillStyle = "#2e4a6a";
+      ctx.strokeStyle = "#5a8ac0";
+      ctx.beginPath(); ctx.arc(-4-Math.floor(i/2)*8, off, 5, 0, TAU); ctx.fill(); ctx.stroke();
+    }
+    // 侧翼炮
+    if(p.lv.side>=1){
+      ctx.fillStyle = "#4a6a8a";
+      ctx.fillRect(-2, p.r*.8, 12, 4);
+      ctx.fillRect(-2, -p.r*.8-4, 12, 4);
+    }
+    // 主体
+    ctx.fillStyle = "#3a5a80";
+    ctx.strokeStyle = "#6dd5fa";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.r+8, 0);
+    ctx.lineTo(-p.r*.7, p.r*.8);
+    ctx.lineTo(-p.r*.4, 0);
+    ctx.lineTo(-p.r*.7, -p.r*.8);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    // 驾驶舱
+    ctx.fillStyle = "#9adcff";
+    ctx.beginPath(); ctx.arc(p.r*.3, 0, 4, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    // 护盾圈
+    if(p.shield > 0){
+      ctx.globalAlpha = .18 + .12*Math.sin(performance.now()/150);
+      ctx.strokeStyle = "#6dd5fa"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r+10, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    // 牵引范围（淡）
+    ctx.globalAlpha = .05;
+    ctx.strokeStyle = "#6dd5fa"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.magnet, 0, TAU); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // 浮动文字
+  ctx.font = "13px 'Microsoft YaHei', sans-serif";
+  ctx.textAlign = "center";
+  for(const t of texts){
+    ctx.globalAlpha = Math.min(1, t.life);
+    ctx.fillStyle = t.color;
+    ctx.fillText(t.str, t.x, t.y);
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.restore();
+
+  // 屏幕边缘：指向屏幕外敌人的箭头
+  for(const e of enemies){
+    const sx = e.x-cam.x, sy = e.y-cam.y;
+    if(sx>-20 && sx<W+20 && sy>-20 && sy<H+20) continue;
+    const cx = clamp(sx, 30, W-30), cy = clamp(sy, 30, H-30);
+    const ang = Math.atan2(sy-H/2, sx-W/2);
+    ctx.save();
+    ctx.translate(cx,cy); ctx.rotate(ang);
+    ctx.fillStyle = e.boss? "#ff6b4a" : "#e74c3c";
+    ctx.beginPath(); ctx.moveTo(10,0); ctx.lineTo(-6,6); ctx.lineTo(-6,-6); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  updateHUD();
+  updatePanel();
+}
+
+// ================= HUD =================
+const hpFill = document.getElementById("hpFill");
+const shFill = document.getElementById("shFill");
+const resEl = document.getElementById("res");
+function updateHUD(){
+  hpFill.style.width = (p.hp/p.maxHp*100) + "%";
+  shFill.style.width = (p.maxShield? p.shield/p.maxShield*100 : 0) + "%";
+  resEl.innerHTML =
+    `<span style="color:#b8c4d0">⬢ 矿石 ${res.ore}</span> &nbsp; ` +
+    `<span style="color:#6dd5fa">◆ 晶体 ${res.crystal}</span> &nbsp; ` +
+    `<span style="color:#f39c12">⚙ 零件 ${res.scrap}</span><br>` +
+    `第 ${Math.max(1,wave)} 波 ${waveState==="rest"?"· 休整中("+Math.ceil(restTimer)+"s)":"· 剩余敌人 "+(enemies.length+toSpawn)} &nbsp; 击坠 ${kills}`;
+}
+
+// ================= 开始 =================
+let started = false;
+function startGame(){
+  if(started) return;
+  started = true;
+  document.getElementById("overlay").classList.add("hidden");
+  recalc();
+  for(let i=0;i<14;i++) spawnAsteroid();
+  last = performance.now();
+  requestAnimationFrame(loop);
+}
+const startBtn = document.getElementById("startBtn");
+startBtn.addEventListener("click", startGame);
+addEventListener("keydown", e=>{
+  if(!started && (e.key==="Enter"||e.key===" ")) startGame();
+});
+</script>
+</body>
+</html>
