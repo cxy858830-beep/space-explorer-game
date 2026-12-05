@@ -59,6 +59,23 @@
   .droneRow { display:flex; justify-content:space-between; align-items:center; font-size:12px; margin:4px 0; gap:6px; }
   .droneRow button { background:#231a3a; color:#ba8ae0; border:1px solid #5a4a8a; border-radius:4px; padding:3px 8px; cursor:pointer; font-size:11px; }
   .droneRow button:hover { background:#33234a; }
+  /* ===== 联机/聊天/小地图 ===== */
+  #startPanel { display:flex; flex-direction:column; align-items:center; gap:12px; margin-top:20px; }
+  #startPanel input { background:#101a30; border:1px solid #3a6a9a; color:#cfe8ff; border-radius:6px; padding:9px 12px; font-size:14px; text-align:center; outline:none; width:200px; }
+  #overlay button#startBtn { margin-top:0; }
+  #mpRow { display:flex; gap:8px; align-items:center; }
+  #mpRow input { width:110px; }
+  #mpRow button { padding:9px 14px; background:#13231a; color:#7be8a8; border:1px solid #3a8a5a; border-radius:6px; cursor:pointer; font-size:14px; }
+  #mpRow button:hover { background:#1a3325; }
+  #netStatus { color:#f1c40f; font-size:13px; min-height:18px; }
+  #minimap { position:absolute; right:12px; bottom:12px; border:1px solid #2a4a7a; border-radius:6px; background:rgba(6,10,22,.8); pointer-events:none; z-index:4; }
+  #chatBox { position:absolute; left:12px; bottom:36px; width:300px; z-index:5; }
+  #chatLog { display:flex; flex-direction:column; gap:2px; margin-bottom:4px; }
+  .chatMsg { font-size:12px; color:#cfe8ff; text-shadow:0 0 4px #000; line-height:1.5; word-break:break-all; }
+  .chatMsg .cn { color:#7be8a8; }
+  .chatMsg.sys { color:#8a9ab5; font-style:italic; }
+  #chatInput { display:none; width:100%; background:rgba(10,16,34,.92); border:1px solid #3a6a9a; color:#cfe8ff; border-radius:5px; padding:6px 8px; font-size:13px; outline:none; box-sizing:border-box; }
+  #chatHint { font-size:11px; color:#5a7a95; }
 </style>
 </head>
 <body>
@@ -73,7 +90,13 @@
 </div>
 
 <div id="msg" class="panel"></div>
-<div id="tip" class="panel">W 前进 · S 后退 · 鼠标控制方向（转向有限速） · 左键射击 · B 回船坞拼装飞船</div>
+<div id="tip" class="panel">WASD 移动 · 鼠标控制方向与瞄准（转向有限速） · 左键射击 · B 船坞 · T 聊天</div>
+<canvas id="minimap" width="170" height="170"></canvas>
+<div id="chatBox">
+  <div id="chatLog"></div>
+  <input id="chatInput" placeholder="Enter 发送 · Esc 取消" maxlength="60">
+  <div id="chatHint">T 聊天</div>
+</div>
 
 <!-- 船坞 -->
 <div id="hangar" class="hidden">
@@ -114,13 +137,23 @@
 <!-- 开始 / 结束 -->
 <div id="overlay">
   <h1>星 际 远 征</h1>
-  <p>亲手<b style="color:#6dd5fa">拼装</b>你的飞船：装甲、引擎、机炮、护盾、牵引器，全部由你布局。<br>
+  <p>亲手<b style="color:#6dd5fa">拼装</b>你的飞船：装甲、引擎、机炮、护盾、牵引器、无人机机库，全部由你布局。<br>
   击碎小行星收集 <b style="color:#b8c4d0">矿石</b> 与 <b style="color:#6dd5fa">晶体</b>，击落敌舰回收 <b style="color:#f39c12">零件</b>，<br>
   随时按 <span class="keys">B</span> 回船坞扩建改装。战斗中模块会被单独击毁——<br>
-  用装甲包住你的 <b style="color:#e74c3c">驾驶舱</b>，它没了你就完了。每 5 波遭遇一艘 <b style="color:#e74c3c">旗舰</b>。</p>
-  <p style="margin-top:14px"><span class="keys">W/S</span> 前进/后退 &nbsp;·&nbsp; <span class="keys">鼠标</span> 控制方向与瞄准 &nbsp;·&nbsp; <span class="keys">左键</span> 射击 &nbsp;·&nbsp; <span class="keys">B</span> 船坞</p>
+  用装甲包住你的 <b style="color:#e74c3c">驾驶舱</b>，它没了你就完了。敌人会不断来袭，定期出现 <b style="color:#e74c3c">旗舰</b>。<br>
+  <b style="color:#7be8a8">支持联机</b>：创建房间，把房间号发给朋友即可同屏作战（含聊天）。</p>
+  <p style="margin-top:14px"><span class="keys">W A S D</span> 移动 &nbsp;·&nbsp; <span class="keys">鼠标</span> 控制方向与瞄准 &nbsp;·&nbsp; <span class="keys">左键</span> 射击 &nbsp;·&nbsp; <span class="keys">B</span> 船坞 &nbsp;·&nbsp; <span class="keys">T</span> 聊天</p>
   <div id="overStats"></div>
-  <button id="startBtn" type="button">进 入 船 坞</button>
+  <div id="startPanel">
+    <input id="nameInput" placeholder="昵称（留空随机）" maxlength="8">
+    <button id="startBtn" type="button">单 人 游 戏</button>
+    <div id="mpRow">
+      <input id="roomInput" placeholder="房间号" maxlength="12">
+      <button id="hostBtn" type="button">创建房间</button>
+      <button id="joinBtn" type="button">加入房间</button>
+    </div>
+    <div id="netStatus"></div>
+  </div>
 </div>
 
 <script>
@@ -164,10 +197,13 @@ function beep(freq, dur, type, vol){
 
 // ================= 输入 =================
 const keys = {};
-let mx = 0, my = 0, firing = false;
+let mx = 0, my = 0, firing = false, chatting = false;
 addEventListener("keydown", e=>{
-  keys[e.key.toLowerCase()] = true;
-  if(e.key.toLowerCase()==="b") toggleHangar();
+  if(chatting){ if(e.key==="Escape") closeChat(); return; }
+  const k = e.key.toLowerCase();
+  if(started && (k==="t" || e.key==="Enter")){ openChat(); e.preventDefault(); return; }
+  keys[k] = true;
+  if(k==="b") toggleHangar();
   if(!started && (e.key==="Enter"||e.key===" ")) startGame();
 });
 addEventListener("keyup", e=>{ keys[e.key.toLowerCase()] = false; });
@@ -175,6 +211,55 @@ cv.addEventListener("mousemove", e=>{ mx = e.clientX; my = e.clientY; });
 cv.addEventListener("mousedown", ()=>{ firing = true; });
 addEventListener("mouseup", ()=>{ firing = false; });
 cv.addEventListener("contextmenu", e=>e.preventDefault());
+
+// ================= 聊天 =================
+const chatLog = document.getElementById("chatLog");
+const chatInput = document.getElementById("chatInput");
+const chatHint = document.getElementById("chatHint");
+function addChat(name, msg){
+  const d = document.createElement("div");
+  d.className = "chatMsg";
+  const n = document.createElement("span");
+  n.className = "cn"; n.textContent = name + "：";
+  d.appendChild(n);
+  d.appendChild(document.createTextNode(msg));
+  chatLog.appendChild(d);
+  while(chatLog.children.length > 8) chatLog.removeChild(chatLog.firstChild);
+}
+function addChatSys(msg){
+  const d = document.createElement("div");
+  d.className = "chatMsg sys";
+  d.textContent = msg;
+  chatLog.appendChild(d);
+  while(chatLog.children.length > 8) chatLog.removeChild(chatLog.firstChild);
+}
+function openChat(){
+  chatting = true;
+  chatInput.style.display = "block";
+  chatHint.style.display = "none";
+  chatInput.focus();
+}
+function closeChat(){
+  chatting = false;
+  chatInput.style.display = "none";
+  chatHint.style.display = "block";
+  chatInput.blur();
+}
+chatInput.addEventListener("keydown", e=>{
+  e.stopPropagation();
+  if(e.key==="Enter"){
+    const v = chatInput.value.trim();
+    if(v){
+      addChat(myName||"我", v);
+      sendEvt({k:"chat", n:myName, m:v});
+    }
+    chatInput.value = "";
+    closeChat();
+  } else if(e.key==="Escape"){
+    chatInput.value = "";
+    closeChat();
+  }
+});
 
 // ================= 模块定义 =================
 const MODS = {
@@ -297,10 +382,11 @@ function destroyModule(m){
 // ================= 世界实体 =================
 const cam = { x:0, y:0 };
 const bullets = [], missiles = [], ebullets = [], asteroids = [], enemies = [], pickups = [], parts = [], texts = [];
-let wave = 0, waveState = "rest", restTimer = 3, toSpawn = 0, spawnTimer = 0, kills = 0;
+let kills = 0, level = 1, spawnT = 6, bossT = 150;
 let shake = 0, gameState = "menu", started = false;
 let contactCd = 0; // 接触伤害全局冷却，防止每帧掉血
 let gTime = 0;
+let nextId = 1;
 const dmgLog = [];
 
 function addText(x,y,str,color){ texts.push({x,y,str,life:1.2,color:color||"#fff"}); }
@@ -313,11 +399,12 @@ function boom(x,y,color,n,spd){
 
 // ---- 小行星 ----
 function spawnAsteroid(){
+  const pp = randomAlivePlayerPos();
   const a = rand(0,TAU), d = rand(700, 1800);
-  const x = p.x + Math.cos(a)*d, y = p.y + Math.sin(a)*d;
+  const x = pp.x + Math.cos(a)*d, y = pp.y + Math.sin(a)*d;
   for(const o of asteroids) if((o.x-x)**2+(o.y-y)**2 < (o.r+60)**2) return;
   const r = rand(24, 52);
-  asteroids.push({ x,y, r, hp:r*2.2, maxHp:r*2.2, vx:rand(-15,15), vy:rand(-15,15),
+  asteroids.push({ id:nextId++, x,y, r, hp:r*2.2, maxHp:r*2.2, vx:rand(-15,15), vy:rand(-15,15),
                    rot:rand(0,TAU), rotSpd:rand(-.6,.6), seed:Math.random()*1000 });
 }
 function breakAsteroid(a){
@@ -328,7 +415,7 @@ function breakAsteroid(a){
   if(Math.random() < .28) drop(a.x, a.y, "crystal", Math.ceil(rand(1,3)));
   if(a.r > 34){
     for(let i=0;i<2;i++){
-      asteroids.push({ x:a.x+rand(-20,20), y:a.y+rand(-20,20), r:a.r*0.55, hp:a.r, maxHp:a.r,
+      asteroids.push({ id:nextId++, x:a.x+rand(-20,20), y:a.y+rand(-20,20), r:a.r*0.55, hp:a.r, maxHp:a.r,
         vx:rand(-60,60), vy:rand(-60,60), rot:rand(0,TAU), rotSpd:rand(-1,1), seed:Math.random()*1000 });
     }
   }
@@ -337,31 +424,17 @@ function breakAsteroid(a){
 // ---- 掉落物 ----
 function drop(x,y,type,val){
   const a = rand(0,TAU), s = rand(20,80);
-  pickups.push({ x:x+rand(-10,10), y:y+rand(-10,10), vx:Math.cos(a)*s, vy:Math.sin(a)*s,
+  pickups.push({ id:nextId++, x:x+rand(-10,10), y:y+rand(-10,10), vx:Math.cos(a)*s, vy:Math.sin(a)*s,
                  type, val, life:30, r:6 });
 }
 
-// ---- 敌人 ----
-function spawnWave(){
-  wave++;
-  waveState = "combat";
-  toSpawn = 3 + wave*2;
-  spawnTimer = 0;
-  if(wave % 5 === 0){
-    toSpawn = Math.floor(toSpawn/2);
-    const a = rand(0,TAU);
-    enemies.push(makeEnemy(p.x+Math.cos(a)*900, p.y+Math.sin(a)*900, true));
-    showMsg("⚠ 第 " + wave + " 波 · 旗舰来袭 ⚠");
-  } else {
-    showMsg("第 " + wave + " 波");
-  }
-}
+// ---- 敌人（自然刷怪，难度随时间提升） ----
 function makeEnemy(x,y,boss){
-  const hp = boss ? 260 + wave*60 : 26 + wave*7;
-  return { x, y, vx:0, vy:0, hp, maxHp:hp, boss:!!boss,
+  const hp = boss ? 260 + level*60 : 26 + level*7;
+  return { id:nextId++, x, y, vx:0, vy:0, hp, maxHp:hp, boss:!!boss,
            r: boss?44:13,
-           speed: boss?70: rand(70,100)+wave*3,
-           dmg: boss? 16+wave*1.5 : 7+wave*1.1,
+           speed: boss?70: rand(70,100)+level*3,
+           dmg: boss? 16+level*1.5 : 7+level*1.1,
            fireTimer: rand(.5,1.5), strafe: Math.random()<.5?1:-1 };
 }
 function killEnemy(e){
@@ -641,6 +714,7 @@ repairBtn.addEventListener("click", ()=>{
 
 function updateHangarUI(){
   document.getElementById("hangarRes").innerHTML =
+    (netRole!=="off"? `<span style="color:#7be8a8">房间 ${roomCode} · 在线 ${1+playersById.size} 人</span><br>` : "") +
     `<span style="color:#b8c4d0">⬢ 矿石 ${res.ore}</span><br>` +
     `<span style="color:#6dd5fa">◆ 晶体 ${res.crystal}</span><br>` +
     `<span style="color:#f39c12">⚙ 零件 ${res.scrap}</span>`;
@@ -1002,6 +1076,206 @@ function updateDroneSection(){
   }
 }
 
+// ================= 联机（Trystero P2P，无需服务器） =================
+let room = null, selfId = null, netRole = "off"; // off | host | client
+let hostId = null, myName = "", roomCode = "";
+const playersById = new Map(); // id -> {n,x,y,a,aim,sh,mods,dead,contactCd,lastSeen}
+let sendStateA = null, sendEvtA = null, sendWorldA = null;
+let stateT = 0, worldT = 0;
+
+function shipSnapshot(){
+  return [...ship.values()].map(m=>[m.gx, m.gy, m.t, Math.round(m.hp)]);
+}
+function aliveRemoteCount(){
+  let n = 0;
+  for(const pl of playersById.values()) if(!pl.dead) n++;
+  return n;
+}
+function alivePlayerPositions(){
+  const arr = [];
+  if(!p.dead) arr.push({x:p.x, y:p.y, self:true});
+  for(const [id,pl] of playersById) if(!pl.dead) arr.push({x:pl.x, y:pl.y, id});
+  return arr;
+}
+function nearestAlivePlayer(x,y){
+  let best = null, bd = Infinity;
+  for(const pl of alivePlayerPositions()){
+    const d = (pl.x-x)**2+(pl.y-y)**2;
+    if(d<bd){ bd=d; best=pl; }
+  }
+  return best || {x:p.x, y:p.y, self:true};
+}
+function randomAlivePlayerPos(){
+  const arr = alivePlayerPositions();
+  return arr.length? arr[Math.floor(Math.random()*arr.length)] : {x:p.x, y:p.y};
+}
+function remoteNearestMod(pl, x, y){
+  let best = null, bd = Infinity;
+  const c = Math.cos(pl.a), s = Math.sin(pl.a);
+  for(const m of pl.mods){
+    const wx = pl.x + m[0]*CELL*c - m[1]*CELL*s;
+    const wy = pl.y + m[0]*CELL*s + m[1]*CELL*c;
+    const d = (wx-x)**2+(wy-y)**2;
+    if(d<bd){ bd=d; best=m; }
+  }
+  return { m:best, d:Math.sqrt(bd) };
+}
+function sendEvt(d){ if(sendEvtA) sendEvtA(d); }
+function sendEvtTo(d, id){ if(sendEvtA) sendEvtA(d, id); }
+
+function buildWorldMsg(){
+  return {
+    e: enemies.map(e=>[e.id, Math.round(e.x), Math.round(e.y), Math.round(e.hp), e.boss?1:0]),
+    a: asteroids.map(a=>[a.id, Math.round(a.x), Math.round(a.y), Math.round(a.r), Math.round(a.hp)]),
+    k: pickups.map(k=>[k.id, Math.round(k.x), Math.round(k.y), k.type, k.val]),
+    eb: ebullets.map(b=>[Math.round(b.x), Math.round(b.y)]),
+    t: Math.round(gTime), l: level,
+  };
+}
+function reconcile(arr, data, makeFn, updateFn, onRemove){
+  const seen = new Set();
+  for(const v of data){
+    seen.add(v[0]);
+    let it = null;
+    for(const o of arr) if(o.id===v[0]){ it=o; break; }
+    if(!it) arr.push(makeFn(v));
+    else updateFn(it, v);
+  }
+  for(let i=arr.length-1;i>=0;i--){
+    if(!seen.has(arr[i].id)){
+      if(onRemove) onRemove(arr[i]);
+      arr.splice(i,1);
+    }
+  }
+}
+function applyWorld(d){
+  gTime = d.t; level = d.l;
+  reconcile(enemies, d.e,
+    v=>({ id:v[0], x:v[1], y:v[2], nx:v[1], ny:v[2], hp:v[3], maxHp:v[3], boss:!!v[4],
+          r:v[4]?44:13, vx:0, vy:0, speed:90+level*3, dmg:7+level*1.1, fireTimer:rand(.5,1.5),
+          strafe:Math.random()<.5?1:-1, dead:false }),
+    (e,v)=>{ e.nx=v[1]; e.ny=v[2]; e.hp=v[3]; if(v[3]>e.maxHp) e.maxHp=v[3]; },
+    e=>{ boom(e.x, e.y, "#e74c3c", 16, 240); });
+  reconcile(asteroids, d.a,
+    v=>({ id:v[0], x:v[1], y:v[2], nx:v[1], ny:v[2], r:v[3], hp:v[4], maxHp:v[4],
+          vx:0, vy:0, rot:rand(0,TAU), rotSpd:rand(-.6,.6), seed:Math.random()*1000, dead:false }),
+    (a,v)=>{ a.nx=v[1]; a.ny=v[2]; a.hp=v[4]; if(v[4]>a.maxHp) a.maxHp=v[4]; },
+    a=>{ boom(a.x, a.y, "#8a94a5", 12, 200); });
+  reconcile(pickups, d.k,
+    v=>({ id:v[0], x:v[1], y:v[2], nx:v[1], ny:v[2], type:v[3], val:v[4], vx:0, vy:0, life:9999, r:6, dead:false }),
+    (k,v)=>{ k.nx=v[1]; k.ny=v[2]; },
+    null);
+  ebullets.length = 0;
+  for(const v of d.eb) ebullets.push({ x:v[0], y:v[1], vx:0, vy:0, r:4, life:1 });
+}
+function handleEvt(d, fromId){
+  if(!d || !d.k) return;
+  switch(d.k){
+    case "chat": addChat(d.n, d.m); break;
+    case "sys":
+      addChatSys(d.m);
+      if(d.m.indexOf("旗舰")>=0) showMsg("⚠ 旗舰来袭 ⚠");
+      break;
+    case "hit":
+      if(netRole!=="host") break;
+      if(d.kind==="e"){
+        for(const e of enemies){
+          if(e.id===d.id && !e.dead){
+            e.hp -= d.dmg;
+            if(e.hp<=0){ e.dead = true; killEnemy(e); }
+            break;
+          }
+        }
+      } else {
+        for(const a of asteroids){
+          if(a.id===d.id && !a.dead){
+            a.hp -= d.dmg;
+            if(a.hp<=0){ a.dead = true; breakAsteroid(a); }
+            break;
+          }
+        }
+      }
+      break;
+    case "take":
+      if(netRole!=="host") break;
+      for(const k of pickups) if(k.id===d.id){ k.dead = true; break; }
+      break;
+    case "pdmg": { // 主机判定我被打中
+      const m = ship.get(key(d.gx, d.gy));
+      if(m) hitModule(m, d.dmg, "敌弹");
+      break;
+    }
+    case "died": {
+      const pl = playersById.get(fromId);
+      if(pl){
+        pl.dead = 1;
+        boom(pl.x, pl.y, "#6dd5fa", 50, 400);
+        addChatSys((pl.n||"玩家")+" 的飞船坠毁了");
+      }
+      break;
+    }
+    case "respawn": {
+      const pl = playersById.get(fromId);
+      if(pl) pl.dead = 0;
+      break;
+    }
+  }
+}
+function promoteToHost(){
+  netRole = "host"; hostId = selfId;
+  // 补全网络实体的本地模拟字段
+  for(const e of enemies){
+    e.vx = e.vx||0; e.vy = e.vy||0;
+    e.fireTimer = e.fireTimer||rand(.5,1.5);
+    e.strafe = e.strafe||(Math.random()<.5?1:-1);
+    e.speed = e.speed||90; e.dmg = e.dmg||8;
+  }
+  for(const a of asteroids){
+    a.vx = a.vx||0; a.vy = a.vy||0;
+    a.rot = a.rot||0; a.rotSpd = a.rotSpd||0; a.seed = a.seed||Math.random()*1000;
+  }
+  for(const k of pickups){ k.vx = k.vx||0; k.vy = k.vy||0; k.life = 30; }
+  addChatSys("主机已离开，你已接管主机");
+}
+async function connectNet(code){
+  const ns = document.getElementById("netStatus");
+  ns.textContent = "正在连接联机网络…（P2P，首次可能需十几秒）";
+  try{
+    const trystero = await import("https://cdn.jsdelivr.net/npm/trystero@0.21.5/+esm");
+    room = trystero.joinRoom({ appId:"space-expedition-2026" }, code);
+    selfId = trystero.selfId;
+    const [sendState, onState] = room.makeAction("st");
+    const [sendEvt, onEvt] = room.makeAction("ev");
+    const [sendWorld, onWorld] = room.makeAction("wl");
+    sendStateA = sendState; sendEvtA = sendEvt; sendWorldA = sendWorld;
+    onState((d,id)=>{
+      if(id===selfId || !d) return;
+      d.lastSeen = performance.now();
+      d.contactCd = (playersById.get(id)||{}).contactCd || 0;
+      playersById.set(id, d);
+      if(gameState==="hangar") updateHangarUI();
+    });
+    onEvt((d,id)=>handleEvt(d,id));
+    onWorld((d,id)=>{ if(netRole==="client"){ hostId = id; applyWorld(d); } });
+    room.onPeerJoin(id=>{ addChatSys("有玩家进入房间"); });
+    room.onPeerLeave(id=>{
+      const pl = playersById.get(id);
+      addChatSys((pl&&pl.n? pl.n : "玩家")+" 离开了房间");
+      playersById.delete(id);
+      if(netRole==="client" && hostId===id){
+        // 主机离开：在线玩家中 id 最小者接任
+        const ids = [selfId, ...Object.keys(room.getPeers())].sort();
+        if(ids[0]===selfId) promoteToHost();
+        hostId = null;
+      }
+    });
+    return true;
+  }catch(e){
+    ns.textContent = "联机连接失败：" + (e&&e.message? e.message : e) + "（可单人游戏）";
+    return false;
+  }
+}
+
 // ================= 主循环 =================
 let last = performance.now();
 function loop(now){
@@ -1009,6 +1283,22 @@ function loop(now){
   last = now;
   if(gameState==="play" && !p.dead) update(dt);
   draw();
+  // ---- 联机：上报状态 / 主机广播（船坞中也保持同步） ----
+  if(started && netRole!=="off" && sendStateA){
+    stateT -= dt;
+    if(stateT<=0){
+      stateT = 0.12;
+      sendStateA({ n:myName, x:Math.round(p.x), y:Math.round(p.y), a:+p.angle.toFixed(2),
+                   aim:+((p.aim!==undefined?p.aim:p.angle).toFixed(2)), sh:Math.round(p.shield),
+                   dead:p.dead?1:0, mods:shipSnapshot() });
+    }
+    for(const pl of playersById.values()) if(pl.contactCd>0) pl.contactCd -= dt;
+    for(const [id,pl] of playersById) if(now-(pl.lastSeen||0) > 8000) playersById.delete(id);
+    if(netRole==="host"){
+      worldT -= dt;
+      if(worldT<=0){ worldT = 0.15; sendWorldA(buildWorldMsg()); }
+    }
+  }
   if(gameState==="hangar"){
     const pan = 9*dt/Math.max(hZoom,.4);
     if(keys["w"]||keys["arrowup"]) hCamY -= pan;
@@ -1022,29 +1312,29 @@ function loop(now){
 }
 
 function update(dt){
-  gTime += dt;
-  // ---- 转向与推进：船头朝鼠标方向转动（有限速），W 前进 S 后退 ----
+  if(netRole!=="client") gTime += dt;
+  // ---- 移动与转向：WASD 全向移动，船头朝鼠标转动（有限速） ----
+  let ax = 0, ay = 0;
+  if(keys["w"]||keys["arrowup"]) ay -= 1;
+  if(keys["s"]||keys["arrowdown"]) ay += 1;
+  if(keys["a"]||keys["arrowleft"]) ax -= 1;
+  if(keys["d"]||keys["arrowright"]) ax += 1;
+  p.thrusting = !!(ax||ay);
+  if(ax||ay){
+    const l = Math.hypot(ax,ay);
+    p.vx += ax/l*p.thrust*dt*4;
+    p.vy += ay/l*p.thrust*dt*4;
+  }
+  p.vx *= (1-2.2*dt); p.vy *= (1-2.2*dt);
+  const spd = Math.hypot(p.vx,p.vy), maxSpd = p.thrust*1.15;
+  if(spd > maxSpd){ p.vx *= maxSpd/spd; p.vy *= maxSpd/spd; }
+  p.x += p.vx*dt; p.y += p.vy*dt;
   const wantA = Math.atan2(my-(p.y-cam.y), mx-(p.x-cam.x));
   p.aim = wantA; // 炮塔即时瞄准鼠标
   let da = wantA - p.angle;
   while(da>Math.PI) da-=TAU; while(da<-Math.PI) da+=TAU;
   const turn = 2.6 * (1 + 0.08*p.engines); // 船体转向限速
   p.angle += clamp(da, -turn*dt, turn*dt);
-  let th = 0;
-  if(keys["w"]||keys["arrowup"]) th += 1;
-  if(keys["s"]||keys["arrowdown"]) th -= 1;
-  p.thrusting = th !== 0;
-  if(th){
-    const power = th>0? 1 : 0.5; // 倒退半速
-    p.vx += Math.cos(p.angle)*th*power*p.thrust*dt*4;
-    p.vy += Math.sin(p.angle)*th*power*p.thrust*dt*4;
-  }
-  p.vx *= (1-2.2*dt); p.vy *= (1-2.2*dt);
-  const spd = Math.hypot(p.vx,p.vy), maxSpd = p.thrust*1.15;
-  if(spd > maxSpd){ p.vx *= maxSpd/spd; p.vy *= maxSpd/spd; }
-  p.x += p.vx*dt; p.y += p.vy*dt;
-  // 武器瞄准角：炮塔朝鼠标指针射击
-  p.aim = Math.atan2(my-(p.y-cam.y), mx-(p.x-cam.x));
 
   // ---- 护盾回复 ----
   if(p.shieldDelay>0) p.shieldDelay -= dt;
@@ -1103,34 +1393,48 @@ function update(dt){
   if(shake>0) shake *= (1-6*dt);
   if(contactCd>0) contactCd -= dt;
 
-  // ---- 波次 ----
-  if(waveState==="rest"){
-    restTimer -= dt;
-    if(restTimer<=0) spawnWave();
-  } else {
-    if(toSpawn>0){
-      spawnTimer -= dt;
-      if(spawnTimer<=0){
-        spawnTimer = Math.max(.3, 1.2 - wave*.05);
-        toSpawn--;
-        const a = rand(0,TAU), d = rand(650,950);
-        enemies.push(makeEnemy(p.x+Math.cos(a)*d, p.y+Math.sin(a)*d, false));
+  // ---- 自然刷怪（主机/单机负责），难度随时间提升 ----
+  if(netRole!=="client"){
+    level = 1 + Math.floor(gTime/25);
+    const online = netRole==="host"? 1+aliveRemoteCount() : 1;
+    spawnT -= dt;
+    if(spawnT<=0){
+      spawnT = rand(1.4, 2.8);
+      const target = Math.round(Math.min(3+Math.floor(gTime/18), 14) * online);
+      if(enemies.length < target){
+        const pp = randomAlivePlayerPos();
+        const a = rand(0,TAU), d = rand(700,950);
+        enemies.push(makeEnemy(pp.x+Math.cos(a)*d, pp.y+Math.sin(a)*d, false));
       }
-    } else if(enemies.length===0){
-      waveState = "rest"; restTimer = 4;
-      showMsg("波次清除！ +" + (15+wave*5) + " 矿石 · 按 B 回船坞");
-      res.ore += 15+wave*5;
-      // 战场紧急修复 20%
-      for(const m of ship.values()) m.hp = Math.min(m.maxHp, m.hp + m.maxHp*.2);
-      recalc();
+    }
+    bossT -= dt;
+    if(bossT<=0){
+      bossT = 150;
+      const pp = randomAlivePlayerPos();
+      const a = rand(0,TAU);
+      enemies.push(makeEnemy(pp.x+Math.cos(a)*900, pp.y+Math.sin(a)*900, true));
+      showMsg("⚠ 旗舰来袭 ⚠");
+      sendEvt({k:"sys", m:"⚠ 旗舰来袭！"});
     }
   }
 
   // ---- 小行星 ----
-  while(asteroids.length < 14) spawnAsteroid();
-  for(const a of asteroids){
-    a.x += a.vx*dt; a.y += a.vy*dt; a.rot += a.rotSpd*dt;
-    if((a.x-p.x)**2+(a.y-p.y)**2 > 2400*2400) a.dead = true;
+  if(netRole!=="client"){
+    const online = netRole==="host"? 1+aliveRemoteCount() : 1;
+    while(asteroids.length < 14*online) spawnAsteroid();
+    for(const a of asteroids){
+      a.x += a.vx*dt; a.y += a.vy*dt; a.rot += a.rotSpd*dt;
+      const pp = nearestAlivePlayer(a.x, a.y);
+      if((a.x-pp.x)**2+(a.y-pp.y)**2 > 2400*2400) a.dead = true;
+    }
+  } else {
+    for(const a of asteroids){
+      if(a.nx!==undefined){
+        a.x += (a.nx-a.x)*Math.min(1,dt*10);
+        a.y += (a.ny-a.y)*Math.min(1,dt*10);
+      }
+      a.rot = (a.rot||0) + (a.rotSpd||0)*dt;
+    }
   }
 
   // ---- 玩家子弹 ----
@@ -1143,8 +1447,9 @@ function update(dt){
       if((b.x-a.x)**2+(b.y-a.y)**2 < (a.r+b.r)**2){
         a.hp -= b.dmg;
         boom(b.x,b.y,"#aab4c4",4,120);
+        if(netRole==="client") sendEvt({k:"hit", kind:"a", id:a.id, dmg:b.dmg});
         if(b.pierce) b.hit.add(a); else b.dead = true;
-        if(a.hp<=0){ a.dead = true; breakAsteroid(a); }
+        if(netRole!=="client" && a.hp<=0){ a.dead = true; breakAsteroid(a); }
         if(!b.pierce) break;
       }
     }
@@ -1156,8 +1461,12 @@ function update(dt){
         e.hp -= b.dmg;
         boom(b.x,b.y,"#ffb27b",5,140);
         beep(500,.04,"square",.02);
+        if(netRole==="client"){
+          sendEvt({k:"hit", kind:"e", id:e.id, dmg:b.dmg});
+          if(e.hp<=0) kills++; // 乐观计数，主机确认清除
+        }
         if(b.pierce) b.hit.add(e); else b.dead = true;
-        if(e.hp<=0){ e.dead = true; killEnemy(e); }
+        if(netRole!=="client" && e.hp<=0){ e.dead = true; killEnemy(e); }
         if(!b.pierce) break;
       }
     }
@@ -1186,7 +1495,10 @@ function update(dt){
         boom(s.x,s.y,"#ff9a3c",18,260);
         beep(120,.15,"sawtooth",.06);
         shake = Math.max(shake,4);
-        if(e.hp<=0){ e.dead = true; killEnemy(e); }
+        if(netRole==="client"){
+          sendEvt({k:"hit", kind:"e", id:e.id, dmg:s.dmg});
+          if(e.hp<=0) kills++;
+        } else if(e.hp<=0){ e.dead = true; killEnemy(e); }
         break;
       }
     }
@@ -1199,57 +1511,106 @@ function update(dt){
         boom(s.x,s.y,"#aab4c4",12,220);
         beep(100,.12,"sawtooth",.05);
         shake = Math.max(shake,3);
-        if(a.hp<=0){ a.dead = true; breakAsteroid(a); }
+        if(netRole==="client") sendEvt({k:"hit", kind:"a", id:a.id, dmg:s.dmg});
+        else if(a.hp<=0){ a.dead = true; breakAsteroid(a); }
         break;
       }
     }
   }
 
-  // ---- 敌人 ----
-  for(const e of enemies){
-    const dx = p.x-e.x, dy = p.y-e.y, d = Math.hypot(dx,dy)||1;
-    const want = e.boss? 340 : 240;
-    let tx, ty;
-    if(d > want){ tx = dx/d; ty = dy/d; }
-    else { tx = -dy/d*e.strafe; ty = dx/d*e.strafe; }
-    e.vx += (tx*e.speed - e.vx)*Math.min(1,dt*2);
-    e.vy += (ty*e.speed - e.vy)*Math.min(1,dt*2);
-    e.x += e.vx*dt; e.y += e.vy*dt;
-    e.fireTimer -= dt;
-    if(e.fireTimer<=0 && d < 620){
-      e.fireTimer = e.boss? .9 : 1.7;
-      const ang = Math.atan2(dy,dx);
-      const shots = e.boss? [-0.25,0,0.25] : [0];
-      for(const off of shots){
-        const a2 = ang+off+rand(-.04,.04);
-        ebullets.push({ x:e.x+Math.cos(a2)*e.r, y:e.y+Math.sin(a2)*e.r,
-                        vx:Math.cos(a2)*(e.boss?300:320), vy:Math.sin(a2)*(e.boss?300:320),
-                        r: e.boss?6:4, dmg:e.dmg, life:4 });
+  // ---- 敌人（主机/单机模拟；客户端插值） ----
+  if(netRole!=="client"){
+    for(const e of enemies){
+      const tp = nearestAlivePlayer(e.x, e.y);
+      const dx = tp.x-e.x, dy = tp.y-e.y, d = Math.hypot(dx,dy)||1;
+      const want = e.boss? 340 : 240;
+      let tx, ty;
+      if(d > want){ tx = dx/d; ty = dy/d; }
+      else { tx = -dy/d*e.strafe; ty = dx/d*e.strafe; }
+      e.vx += (tx*e.speed - e.vx)*Math.min(1,dt*2);
+      e.vy += (ty*e.speed - e.vy)*Math.min(1,dt*2);
+      e.x += e.vx*dt; e.y += e.vy*dt;
+      e.fireTimer -= dt;
+      if(e.fireTimer<=0 && d < 620){
+        e.fireTimer = e.boss? .9 : 1.7;
+        const ang = Math.atan2(dy,dx);
+        const shots = e.boss? [-0.25,0,0.25] : [0];
+        for(const off of shots){
+          const a2 = ang+off+rand(-.04,.04);
+          ebullets.push({ x:e.x+Math.cos(a2)*e.r, y:e.y+Math.sin(a2)*e.r,
+                          vx:Math.cos(a2)*(e.boss?300:320), vy:Math.sin(a2)*(e.boss?300:320),
+                          r: e.boss?6:4, dmg:e.dmg, life:4 });
+        }
+        beep(220,.06,"square",.02);
       }
-      beep(220,.06,"square",.02);
-    }
-    const ram = nearestMod(e.x, e.y);
-    if(ram.m && ram.d < e.r + CELL*.7){
-      if(contactCd<=0){
-        contactCd = 0.4;
-        hitModule(ram.m, e.boss?25:12, "敌舰撞击");
-        if(!e.boss){
-          e.hp -= 15;
-          if(e.hp<=0){ e.dead = true; killEnemy(e); }
+      // 撞自己
+      if(!p.dead){
+        const ram = nearestMod(e.x, e.y);
+        if(ram.m && ram.d < e.r + CELL*.7){
+          if(contactCd<=0){
+            contactCd = 0.4;
+            hitModule(ram.m, e.boss?25:12, "敌舰撞击");
+            if(!e.boss){
+              e.hp -= 15;
+              if(e.hp<=0){ e.dead = true; killEnemy(e); }
+            }
+          }
+          e.vx -= dx/d*200; e.vy -= dy/d*200;
         }
       }
-      e.vx -= dx/d*200; e.vy -= dy/d*200;
+      // 撞远程玩家（主机判定，定向通知）
+      if(netRole==="host"){
+        for(const [pid,pl] of playersById){
+          if(pl.dead) continue;
+          const hit = remoteNearestMod(pl, e.x, e.y);
+          if(hit.m && hit.d < e.r + CELL*.7){
+            if(!pl.contactCd || pl.contactCd<=0){
+              pl.contactCd = 0.4;
+              sendEvtTo({k:"pdmg", gx:hit.m[0], gy:hit.m[1], dmg:e.boss?25:12}, pid);
+              if(!e.boss){
+                e.hp -= 15;
+                if(e.hp<=0){ e.dead = true; killEnemy(e); }
+              }
+            }
+            const rdx = pl.x-e.x, rdy = pl.y-e.y, rd = Math.hypot(rdx,rdy)||1;
+            e.vx -= rdx/rd*200; e.vy -= rdy/rd*200;
+          }
+        }
+      }
+    }
+  } else {
+    for(const e of enemies){
+      if(e.nx!==undefined){
+        e.x += (e.nx-e.x)*Math.min(1,dt*10);
+        e.y += (e.ny-e.y)*Math.min(1,dt*10);
+      }
     }
   }
 
-  // ---- 敌方子弹 → 命中具体模块 ----
-  for(const b of ebullets){
-    b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
-    if(b.life<=0){ b.dead = true; continue; }
-    const hit = nearestMod(b.x, b.y);
-    if(hit.m && hit.d < b.r + CELL*.62){
-      b.dead = true;
-      hitModule(hit.m, b.dmg, "敌弹");
+  // ---- 敌方子弹 → 命中具体模块（客户端由主机快照驱动，仅渲染） ----
+  if(netRole!=="client"){
+    for(const b of ebullets){
+      b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
+      if(b.life<=0){ b.dead = true; continue; }
+      if(!p.dead){
+        const hit = nearestMod(b.x, b.y);
+        if(hit.m && hit.d < b.r + CELL*.62){
+          b.dead = true;
+          hitModule(hit.m, b.dmg, "敌弹");
+          continue;
+        }
+      }
+      if(netRole==="host"){
+        for(const [pid,pl] of playersById){
+          if(pl.dead) continue;
+          const hit = remoteNearestMod(pl, b.x, b.y);
+          if(hit.m && hit.d < b.r + CELL*.62){
+            b.dead = true;
+            sendEvtTo({k:"pdmg", gx:hit.m[0], gy:hit.m[1], dmg:b.dmg}, pid);
+            break;
+          }
+        }
+      }
     }
   }
 
@@ -1280,12 +1641,17 @@ function update(dt){
     const dx = p.x-k.x, dy = p.y-k.y, d = Math.hypot(dx,dy)||1;
     if(d < p.magnet){ k.vx += dx/d*700*dt; k.vy += dy/d*700*dt; }
     k.x += k.vx*dt; k.y += k.vy*dt;
+    if(k.nx!==undefined){ // 联机客户端：向主机快照位置收敛
+      k.x += (k.nx-k.x)*Math.min(1,dt*6);
+      k.y += (k.ny-k.y)*Math.min(1,dt*6);
+    }
     if(d < 24){
       k.dead = true;
       const gain = Math.ceil(k.val*(1+0.2*p.cargos));
       res[k.type] += gain;
       addText(p.x+rand(-14,14), p.y-26, "+"+gain+" "+RES_INFO[k.type].name, RES_INFO[k.type].color);
       beep(1200,.06,"sine",.04);
+      if(netRole==="client") sendEvt({k:"take", id:k.id});
     }
   }
 
@@ -1451,6 +1817,9 @@ function draw(){
     // 无人机
     drawDrones();
 
+    // 联机：其他玩家
+    drawRemotePlayers();
+
     if(p.shield > 0){
       ctx.globalAlpha = .18 + .12*Math.sin(performance.now()/150);
       ctx.strokeStyle = "#6dd5fa"; ctx.lineWidth = 3;
@@ -1488,6 +1857,62 @@ function draw(){
   }
 
   updateHUD();
+  drawMinimap();
+}
+
+// ================= 远程玩家渲染 =================
+function drawRemotePlayers(){
+  for(const [id, pl] of playersById){
+    if(pl.dead) continue;
+    if(performance.now() - (pl.lastSeen||0) > 5000) continue;
+    ctx.save();
+    ctx.translate(pl.x, pl.y); ctx.rotate(pl.a);
+    for(const m of pl.mods){
+      const def = MODS[m[2]];
+      if(!def) continue;
+      drawModIcon(ctx, m[0]*CELL, m[1]*CELL, CELL, m[2], m[3]/def.hp);
+    }
+    ctx.restore();
+    if(pl.sh > 0){
+      ctx.globalAlpha = .15;
+      ctx.strokeStyle = "#6dd5fa"; ctx.lineWidth = 3;
+      const rr = Math.max(30, Math.sqrt(pl.mods.length)*CELL*.8);
+      ctx.beginPath(); ctx.arc(pl.x, pl.y, rr, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.font = "12px 'Microsoft YaHei', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#7be8a8";
+    ctx.fillText(pl.n || "玩家", pl.x, pl.y - Math.max(30, Math.sqrt(pl.mods.length)*CELL*.8) - 8);
+  }
+}
+
+// ================= 小地图 =================
+const mmCv = document.getElementById("minimap");
+const mmx = mmCv.getContext("2d");
+function drawMinimap(){
+  const S = 170;
+  if(gameState!=="play" && gameState!=="hangar"){ mmx.clearRect(0,0,S,S); return; }
+  const range = 2400, sc = (S/2-6)/range;
+  mmx.fillStyle = "rgba(6,10,22,.85)";
+  mmx.fillRect(0,0,S,S);
+  mmx.strokeStyle = "rgba(60,90,140,.5)";
+  mmx.strokeRect(0,0,S,S);
+  const plot = (x,y,c,s)=>{
+    const dx = (x-p.x)*sc, dy = (y-p.y)*sc;
+    if(Math.abs(dx)>S/2-4 || Math.abs(dy)>S/2-4) return;
+    mmx.fillStyle = c;
+    mmx.fillRect(S/2+dx-s/2, S/2+dy-s/2, s, s);
+  };
+  for(const a of asteroids) plot(a.x, a.y, "#5a6478", 2);
+  for(const k of pickups) plot(k.x, k.y, RES_INFO[k.type].color, 2);
+  for(const e of enemies) plot(e.x, e.y, e.boss? "#ff9a3c" : "#e74c3c", e.boss? 6 : 3);
+  for(const [id,pl] of playersById) if(!pl.dead) plot(pl.x, pl.y, "#7be8a8", 4);
+  mmx.save();
+  mmx.translate(S/2, S/2); mmx.rotate(p.angle);
+  mmx.fillStyle = "#fff";
+  mmx.beginPath(); mmx.moveTo(6,0); mmx.lineTo(-4,4); mmx.lineTo(-4,-4); mmx.closePath(); mmx.fill();
+  mmx.restore();
 }
 
 // ================= HUD =================
@@ -1497,12 +1922,14 @@ const resEl = document.getElementById("res");
 function updateHUD(){
   hpFill.style.width = (p.totHp/p.totMax*100) + "%";
   shFill.style.width = (p.maxShield? p.shield/p.maxShield*100 : 0) + "%";
+  const mm = Math.floor(gTime/60), ss = Math.floor(gTime%60);
   resEl.innerHTML =
     `<span style="color:#b8c4d0">⬢ 矿石 ${res.ore}</span> &nbsp; ` +
     `<span style="color:#6dd5fa">◆ 晶体 ${res.crystal}</span> &nbsp; ` +
     `<span style="color:#f39c12">⚙ 零件 ${res.scrap}</span><br>` +
-    `第 ${Math.max(1,wave)} 波 ${waveState==="rest"?"· 休整中("+Math.ceil(restTimer)+"s)":"· 剩余敌人 "+(enemies.length+toSpawn)} · 击坠 ${kills}<br>` +
-    `<span style="color:#7a9ab5;font-size:12px">武器×${p.weapons} 引擎×${p.engines} 盾×${p.shields} 引×${p.collectors} 修×${p.repairs} 堆×${p.reactors} 舱×${p.cargos}</span>`;
+    `Lv.${level} · ${mm}:${ss<10?"0":""}${ss} · 敌人 ${enemies.length} · 击坠 ${kills}` +
+    (netRole!=="off"? ` · <span style="color:#7be8a8">房间 ${roomCode} · 在线 ${1+playersById.size} 人${netRole==="client"&&!hostId?" · 同步中…":""}${netRole==="host"?" · 主机":""}</span>` : "") +
+    `<br><span style="color:#7a9ab5;font-size:12px">武器×${p.weapons} 引擎×${p.engines} 盾×${p.shields} 引×${p.collectors} 修×${p.repairs} 堆×${p.reactors} 舱×${p.cargos}</span>`;
 }
 
 // ================= 开始 / 结束 =================
@@ -1511,7 +1938,7 @@ function startGame(){
   started = true;
   document.getElementById("overlay").classList.add("hidden");
   recalc();
-  for(let i=0;i<14;i++) spawnAsteroid();
+  if(netRole!=="client") for(let i=0;i<14;i++) spawnAsteroid();
   gameState = "hangar";
   hangarEl.classList.remove("hidden");
   updateHangarUI();
@@ -1519,20 +1946,74 @@ function startGame(){
   requestAnimationFrame(loop);
 }
 const startBtn = document.getElementById("startBtn");
-startBtn.addEventListener("click", startGame);
+const nameInput = document.getElementById("nameInput");
+const roomInput = document.getElementById("roomInput");
+function setNetStatus(t){ document.getElementById("netStatus").textContent = t; }
+function pickName(){ myName = nameInput.value.trim() || ("船长" + Math.floor(Math.random()*100)); }
+startBtn.addEventListener("click", ()=>{ pickName(); startGame(); });
+document.getElementById("hostBtn").addEventListener("click", async ()=>{
+  pickName();
+  const code = String(Math.floor(1000+Math.random()*9000));
+  if(!(await connectNet(code))) return;
+  netRole = "host"; hostId = selfId; roomCode = code;
+  setNetStatus("");
+  startGame();
+  addChatSys("房间已创建，房间号 " + code + "，发给朋友即可加入");
+});
+document.getElementById("joinBtn").addEventListener("click", async ()=>{
+  pickName();
+  const code = roomInput.value.trim();
+  if(!code){ setNetStatus("请输入房间号"); return; }
+  if(!(await connectNet(code))) return;
+  netRole = "client"; roomCode = code;
+  setNetStatus("");
+  startGame();
+  addChatSys("已加入房间 " + code + "，等待主机同步…");
+});
+
+function respawnSelf(){
+  ship.clear();
+  ship.set(key(0,0),  mkModule(0,0,"cockpit"));
+  ship.set(key(1,0),  mkModule(1,0,"gun"));
+  ship.set(key(0,1),  mkModule(0,1,"armor"));
+  ship.set(key(0,-1), mkModule(0,-1,"armor"));
+  ship.set(key(-1,0), mkModule(-1,0,"engine"));
+  drones.length = 0;
+  p.dead = false; p.shield = 0; p.vx = 0; p.vy = 0;
+  document.getElementById("overlay").classList.add("hidden");
+  recalc();
+  gameState = "hangar";
+  hangarEl.classList.remove("hidden");
+  updateHangarUI();
+  sendEvt({k:"respawn"});
+}
 
 function gameOver(){
   gameState = "over";
+  if(netRole!=="off") sendEvt({k:"died"});
   const ov = document.getElementById("overlay");
   ov.classList.remove("hidden");
   ov.querySelector("h1").textContent = "驾 驶 舱 毁 灭";
+  const mm = Math.floor(gTime/60), ss = Math.floor(gTime%60);
   document.getElementById("overStats").innerHTML =
-    `你坚持到了第 <b>${wave}</b> 波 · 击坠敌舰 <b>${kills}</b> 艘<br>` +
+    `存活 ${mm}:${ss<10?"0":""}${ss} · 到达 Lv.${level} · 击坠敌舰 <b>${kills}</b> 艘<br>` +
     `<span style="font-size:12px;color:#9ab8d5">伤害记录: ` +
     (dmgLog.slice(-10).map(l=>`${l.t}s ${l.src}→${l.mod} ${l.dmg}`).join(" | ") || "无") + `</span>`;
-  const b = document.getElementById("startBtn");
-  b.textContent = "再 次 出 发";
-  b.onclick = ()=>location.reload();
+  document.getElementById("startPanel").style.display = "none";
+  let rb = document.getElementById("respawnBtn");
+  if(!rb){
+    rb = document.createElement("button");
+    rb.id = "respawnBtn";
+    rb.style.cssText = "margin-top:26px;font-size:18px;padding:12px 44px;background:#123;color:#6dd5fa;border:2px solid #3a6a9a;border-radius:8px;cursor:pointer;letter-spacing:3px;";
+    ov.appendChild(rb);
+  }
+  if(netRole!=="off"){
+    rb.textContent = "重 建 飞 船";
+    rb.onclick = respawnSelf;
+  } else {
+    rb.textContent = "再 次 出 发";
+    rb.onclick = ()=>location.reload();
+  }
 }
 </script>
 </body>
