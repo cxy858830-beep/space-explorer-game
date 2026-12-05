@@ -73,7 +73,7 @@
 </div>
 
 <div id="msg" class="panel"></div>
-<div id="tip" class="panel">W 前进 · S 后退 · A/D 转向 · 鼠标瞄准 · 左键射击 · B 回船坞拼装飞船</div>
+<div id="tip" class="panel">W 前进 · S 后退 · 鼠标控制方向（转向有限速） · 左键射击 · B 回船坞拼装飞船</div>
 
 <!-- 船坞 -->
 <div id="hangar" class="hidden">
@@ -118,7 +118,7 @@
   击碎小行星收集 <b style="color:#b8c4d0">矿石</b> 与 <b style="color:#6dd5fa">晶体</b>，击落敌舰回收 <b style="color:#f39c12">零件</b>，<br>
   随时按 <span class="keys">B</span> 回船坞扩建改装。战斗中模块会被单独击毁——<br>
   用装甲包住你的 <b style="color:#e74c3c">驾驶舱</b>，它没了你就完了。每 5 波遭遇一艘 <b style="color:#e74c3c">旗舰</b>。</p>
-  <p style="margin-top:14px"><span class="keys">W/S</span> 前进/后退 &nbsp;·&nbsp; <span class="keys">A/D</span> 转向 &nbsp;·&nbsp; <span class="keys">鼠标</span> 瞄准 &nbsp;·&nbsp; <span class="keys">左键</span> 射击 &nbsp;·&nbsp; <span class="keys">B</span> 船坞</p>
+  <p style="margin-top:14px"><span class="keys">W/S</span> 前进/后退 &nbsp;·&nbsp; <span class="keys">鼠标</span> 控制方向与瞄准 &nbsp;·&nbsp; <span class="keys">左键</span> 射击 &nbsp;·&nbsp; <span class="keys">B</span> 船坞</p>
   <div id="overStats"></div>
   <button id="startBtn" type="button">进 入 船 坞</button>
 </div>
@@ -1023,10 +1023,13 @@ function loop(now){
 
 function update(dt){
   gTime += dt;
-  // ---- 转向与推进（W 前进 S 后退 A/D 转向） ----
-  const turn = 2.2 * (1 + 0.08*p.engines);
-  if(keys["a"]||keys["arrowleft"]) p.angle -= turn*dt;
-  if(keys["d"]||keys["arrowright"]) p.angle += turn*dt;
+  // ---- 转向与推进：船头朝鼠标方向转动（有限速），W 前进 S 后退 ----
+  const wantA = Math.atan2(my-(p.y-cam.y), mx-(p.x-cam.x));
+  p.aim = wantA; // 炮塔即时瞄准鼠标
+  let da = wantA - p.angle;
+  while(da>Math.PI) da-=TAU; while(da<-Math.PI) da+=TAU;
+  const turn = 2.6 * (1 + 0.08*p.engines); // 船体转向限速
+  p.angle += clamp(da, -turn*dt, turn*dt);
   let th = 0;
   if(keys["w"]||keys["arrowup"]) th += 1;
   if(keys["s"]||keys["arrowdown"]) th -= 1;
